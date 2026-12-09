@@ -6,7 +6,7 @@ services:
     volumes:
       - ./app:/code/app
     platform: linux/x86_64
-    container_name: project_template_api
+    container_name: dayspace_api
     restart: always
     ports:
       - 127.0.0.1:8001:8000
@@ -18,7 +18,7 @@ services:
       migrator:
         condition: service_completed_successfully
     networks:
-      project_template_network:
+      dayspace_network:
 
   migrator:
     build:
@@ -27,7 +27,7 @@ services:
     volumes:
       - ./app:/code/app
     platform: linux/x86_64
-    container_name: project_template_migrator
+    container_name: dayspace_migrator
     restart: "no"
     env_file:
       - .env
@@ -36,11 +36,11 @@ services:
         condition: service_healthy
     command: alembic -c app/alembic.ini upgrade head
     networks:
-      project_template_network:
+      dayspace_network:
 
   postgres_db:
     image: postgres:16
-    container_name: project_template_db
+    container_name: dayspace_db
     restart: always
     env_file:
       - .env
@@ -54,8 +54,8 @@ services:
       timeout: 5s
       retries: 20
     networks:
-      project_template_network:
+      dayspace_network:
 
 networks:
-  project_template_network:
+  dayspace_network:
     driver: bridge
