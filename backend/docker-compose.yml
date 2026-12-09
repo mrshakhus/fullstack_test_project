@@ -45,7 +45,7 @@ services:
     env_file:
       - .env
     ports:
-      - "127.0.0.1:${POSTGRES_PUBLISHED_PORT:-5001}:5432"
+      - "127.0.0.1:${POSTGRES_PUBLISHED_PORT:-5031}:5432"
     volumes:
       - ./data/db:/var/lib/postgresql/data
     healthcheck:
