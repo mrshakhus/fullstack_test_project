@@ -1,0 +1,43 @@
+name: project-template-test
+
+services:
+  postgres_test:
+    image: postgres:16
+    restart: "no"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_ADMIN_PASSWORD:?Set TEST_POSTGRES_ADMIN_PASSWORD}
+      TEST_POSTGRES_HOST: ${TEST_POSTGRES_HOST:?Set TEST_POSTGRES_HOST}
+      TEST_POSTGRES_PORT: ${TEST_POSTGRES_PORT:?Set TEST_POSTGRES_PORT}
+      TEST_POSTGRES_USER: ${TEST_POSTGRES_USER:?Set TEST_POSTGRES_USER}
+      TEST_POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Set TEST_POSTGRES_PASSWORD}
+      TEST_POSTGRES_DB: ${TEST_POSTGRES_DB:?Set TEST_POSTGRES_DB}
+    ports:
+      - "127.0.0.1:${TEST_POSTGRES_PORT:?Set TEST_POSTGRES_PORT}:5432"
+    tmpfs:
+      - /var/lib/postgresql/data:size=512m
+    volumes:
+      - type: bind
+        source: ./docker/test-db/init-test-db.sh
+        target: /docker-entrypoint-initdb.d/10-init-test-db.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          PGPASSWORD="$$TEST_POSTGRES_PASSWORD"
+          psql -Xw -h 127.0.0.1 -p 5432
+          -U "$$TEST_POSTGRES_USER" -d "$$TEST_POSTGRES_DB"
+          -v ON_ERROR_STOP=1 -tAc 'SELECT 1' >/dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    networks:
+      - test_db
+
+networks:
+  test_db: {}
