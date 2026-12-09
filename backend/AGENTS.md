@@ -49,7 +49,7 @@
   ```bash
   uv run --no-sync ruff check .
   uv run --no-sync ruff format --check .
-  uv run --no-sync basedpyright
+  timeout 30s uv run --no-sync basedpyright
   uv run --no-sync bandit -c pyproject.toml -r app
   ```
 - Unit-тесты запускай напрямую, без Docker:
