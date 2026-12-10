@@ -1,12 +1,29 @@
 name: dayspace
 
 services:
+  frontend:
+    build:
+      context: ../frontend
+    container_name: dayspace_frontend
+    env_file:
+      - path: ../frontend/.env
+        required: false
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ../frontend/src:/app/src:ro
+      - ../frontend/index.html:/app/index.html:ro
+    depends_on:
+      - api
+    networks:
+      - dayspace_network
+
   api:
     build:
       context: .
       dockerfile: ./Dockerfile
     volumes:
-      - ./app:/code/app
+      - ./app:/code/app:ro
     platform: linux/x86_64
     container_name: dayspace_api
     restart: always
@@ -27,7 +44,7 @@ services:
       context: .
       dockerfile: ./Dockerfile
     volumes:
-      - ./app:/code/app
+      - ./app:/code/app:ro
     platform: linux/x86_64
     container_name: dayspace_migrator
     restart: "no"

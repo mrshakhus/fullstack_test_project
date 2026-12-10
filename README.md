@@ -1,9 +1,9 @@
 # Шаблон проекта
 
 Backend на Python 3.12: FastAPI, PostgreSQL 16, SQLAlchemy и Alembic.
-Реализован API гостевого профиля; frontend пока нет.
+Реализован API гостевого профиля. Во frontend пока есть только стартовая страница.
 
-## Локальный запуск
+## Запуск backend
 
 В новом экземпляре проекта, из каталога `backend/`:
 
@@ -12,11 +12,36 @@ Backend на Python 3.12: FastAPI, PostgreSQL 16, SQLAlchemy и Alembic.
    Задайте `GUEST_SESSION_SECRET`: отдельный случайный ключ минимум из 32 символов
    (например, сгенерируйте командой `openssl rand -hex 32`). Не коммитьте ключ.
    `GUEST_SESSION_SECURE=false` подходит только для локального HTTP; на HTTPS оставьте `true`.
-2. Запустите `docker compose up --build`. Compose создаст том PostgreSQL и запустит
-   Alembic перед запуском API. Не подключайте к шаблону БД другого проекта.
-3. Откройте [Swagger UI](http://127.0.0.1:8001/docs). Сначала вызовите
+2. Запустите `docker compose up --build`. Compose запустит Vite, PostgreSQL и FastAPI.
+   Перед запуском API он применит существующие миграции Alembic. Не подключайте БД другого проекта.
+3. Откройте [Swagger UI](http://127.0.0.1:8031/docs). Сначала вызовите
    `POST /api/guest-session`, затем `GET` или `PUT /api/profile` в том же браузере.
    [Контракт и ограничения гостевой сессии](docs/areas/backend.md#профиль-пользователя-план-реализации).
+
+## Запуск frontend
+
+**В Docker:** после настройки backend по шагам выше выполните `docker compose up --build`
+из `backend/` и откройте [http://localhost:5173](http://localhost:5173). Node.js на хосте не нужен.
+Vite обновляет страницу при сохранении исходников и проксирует `/api` на `http://api:8000`
+по умолчанию. Если есть `frontend/.env`, Compose передаёт его в контейнер фронта. Для FastAPI
+в той же сети Compose оставьте в этом файле `API_PROXY_TARGET=http://api:8000`.
+При изменении зависимостей или конфигурации сборки повторите запуск с `--build`. Чтобы только
+собрать образ фронта, выполните `docker compose build frontend` из `backend/` — сервисы
+и миграции не запустятся.
+
+**Напрямую в WSL:** нужен Node.js 24 с npm. Из `frontend/`:
+
+```bash
+npm ci
+npm run dev
+```
+
+Откройте адрес из терминала (обычно `http://localhost:5173`). Vite обновляет страницу при изменении кода.
+Запросы к `/api` Vite перенаправляет на `http://127.0.0.1:8031`, сохраняя исходный `Host` для
+проверки `Origin` в FastAPI. Если API запущен по другому адресу, скопируйте
+[`frontend/.env.example`](frontend/.env.example) в `frontend/.env` и измените `API_PROXY_TARGET`.
+Для просмотра стартовой страницы запускать API и создавать `frontend/.env` не нужно.
+Команды проверки перечислены в [frontend/AGENTS.md](frontend/AGENTS.md#проверки-frontend).
 
 ## Тесты
 

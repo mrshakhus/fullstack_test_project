@@ -6,9 +6,11 @@
 |---|---|---|
 | Backend, миграции и тестовая среда | `backend/app/`, `backend/tests/`, `backend/scripts/` | [Инфраструктура backend](areas/backend.md) |
 | Гостевая сессия и профиль | `backend/app/api/guest_session/`, `backend/app/api/profile/`, `backend/app/db/models/profile.py` | [Гостевая сессия и профиль](areas/backend.md#профиль-пользователя-план-реализации) |
+| Каркас frontend | `frontend/src/`, `frontend/Dockerfile`, `frontend/vite.config.ts`, `backend/docker-compose.yml` | [Запуск frontend](../README.md#запуск-frontend) |
 
 - [Локальный запуск и тесты](../README.md).
 - [Архитектурные решения](decisions.md).
 - [История работы с AI](ai-sessions/README.md) — материал для сдачи, не часть маршрута чтения агента.
 - [Инструкции проекта](../AGENTS.md) и [рабочий процесс](../.agents/AGENTS.md).
 - [Инструкции backend](../backend/AGENTS.md): локальная архитектура, стандарты и команды проверок.
+- [Инструкции frontend](../frontend/AGENTS.md): локальная архитектура и команды проверок.
