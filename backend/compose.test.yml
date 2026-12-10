@@ -1,4 +1,4 @@
-name: project-template-test
+name: dayspace_test_db
 
 services:
   postgres_test:

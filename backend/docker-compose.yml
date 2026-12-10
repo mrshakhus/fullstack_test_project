@@ -1,3 +1,5 @@
+name: dayspace
+
 services:
   api:
     build:
@@ -9,7 +11,7 @@ services:
     container_name: dayspace_api
     restart: always
     ports:
-      - 127.0.0.1:8001:8000
+      - 127.0.0.1:8031:8000
     env_file:
       - .env
     depends_on:
