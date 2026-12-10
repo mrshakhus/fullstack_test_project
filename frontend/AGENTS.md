@@ -22,6 +22,8 @@
 
 ## Проверки frontend
 
+При выборе, написании и ревью тестов читай [стандарт тестирования frontend](../.agents/rules/frontend/testing.md).
+
 Из `frontend/`, с Linux Node.js 24 и зависимостями, установленными через `npm ci`:
 
 ```bash
