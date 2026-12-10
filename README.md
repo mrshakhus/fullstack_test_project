@@ -42,6 +42,7 @@ npm run dev
 [`frontend/.env.example`](frontend/.env.example) в `frontend/.env` и измените `API_PROXY_TARGET`.
 Для просмотра стартовой страницы запускать API и создавать `frontend/.env` не нужно.
 Команды проверки перечислены в [frontend/AGENTS.md](frontend/AGENTS.md#проверки-frontend).
+После изменения API [обновите сгенерированные типы](frontend/AGENTS.md#генерация-типов-api).
 
 ## Тесты
 

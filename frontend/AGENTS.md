@@ -36,3 +36,10 @@ npm run build
   `index.html`. Для изменений зависимостей, конфигов или Dockerfile используй свежий образ
   и одноразовый контейнер, если запуск согласован.
 - **Успех:** все три команды завершились с кодом `0`. Не запускай ради них FastAPI, БД и миграции.
+
+### Генерация типов API
+
+Из `frontend/` в WSL выполни `npm run generate:api`. Нужны зависимости frontend (`npm ci`)
+и `backend/.venv`, подготовленное через `uv sync --locked` из `backend/`. Генерация читает
+схему FastAPI без запуска сервера и БД и обновляет `src/shared/api/generated/types.gen.ts`.
+Не размещай ручной код в `generated/`. Проверь diff и `typecheck`.
