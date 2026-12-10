@@ -1,6 +1,26 @@
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
+from uuid import UUID
+
+from sqlalchemy import update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Profile
+from app.db.transactions import transactional
+
+
+class InterestCode(StrEnum):
+    """Коды интересов пользователя."""
+
+    TECHNOLOGY = "technology"
+    SCIENCE = "science"
+    CULTURE = "culture"
+    BUSINESS = "business"
+    SPORTS = "sports"
+    HEALTH = "health"
+    WORLD = "world"
 
 
 class ZodiacSign(StrEnum):
@@ -69,3 +89,32 @@ def calculate_birth_details(birth_date: date, *, as_of: date) -> BirthDetails:
             break
 
     return BirthDetails(age=age, zodiac_sign=zodiac_sign)
+
+
+class ProfileService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def get_profile(self, guest_id: UUID) -> Profile | None:
+        return await self.session.get(Profile, guest_id)
+
+    @transactional
+    async def save_profile(
+        self, guest_id: UUID, birth_date: date, interests: list[InterestCode], *, commit: bool
+    ) -> bool:
+        """Сохраняет профиль под UUID гостя; возвращает True только при создании строки."""
+        # Уникальный ключ разрешает конкуренцию без окна между SELECT и INSERT.
+        statement = (
+            insert(Profile)
+            .values(id=guest_id, birth_date=birth_date, interests=interests)
+            .on_conflict_do_nothing(index_elements=[Profile.id])
+            .returning(Profile.id)
+        )
+        if await self.session.scalar(statement) is not None:
+            return True
+        await self.session.execute(
+            update(Profile)
+            .where(Profile.id == guest_id)
+            .values(birth_date=birth_date, interests=interests)
+        )
+        return False

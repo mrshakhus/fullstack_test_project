@@ -5,7 +5,7 @@
 | Область | Основные пути | Карточка |
 |---|---|---|
 | Backend, миграции и тестовая среда | `backend/app/`, `backend/tests/`, `backend/scripts/` | [Инфраструктура backend](areas/backend.md) |
-| Профиль пользователя | `backend/app/api/profile/`, `backend/app/db/models/profile.py` | [Состояние и план реализации профиля](areas/backend.md#профиль-пользователя-план-реализации) |
+| Гостевая сессия и профиль | `backend/app/api/guest_session/`, `backend/app/api/profile/`, `backend/app/db/models/profile.py` | [Гостевая сессия и профиль](areas/backend.md#профиль-пользователя-план-реализации) |
 
 - [Локальный запуск и тесты](../README.md).
 - [Архитектурные решения](decisions.md).

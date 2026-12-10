@@ -15,4 +15,5 @@ async def test_builtin_api_docs_are_served_without_an_application_home_page() ->
 
         schema = await client.get("/openapi.json")
         assert schema.status_code == 200
-        assert schema.json()["info"]["title"] == "Project Template API"
+        assert "cache-control" not in schema.headers
+        assert schema.json()["info"]["title"] == "DaySpace API"

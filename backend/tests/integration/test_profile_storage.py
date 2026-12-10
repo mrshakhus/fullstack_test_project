@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.profile.service import InterestCode
 from app.db.models import Profile
 
 
@@ -11,7 +12,8 @@ async def test_two_guest_profiles_persist_independently(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     birth_date = date(2000, 6, 15)
-    first = Profile(birth_date=birth_date, interests=["science", "culture"])
+    interests = [InterestCode.SCIENCE, InterestCode.CULTURE]
+    first = Profile(birth_date=birth_date, interests=interests)
     second = Profile(birth_date=birth_date, interests=[])
     created_ids: tuple[UUID, ...] = ()
 
@@ -29,7 +31,7 @@ async def test_two_guest_profiles_persist_independently(
             assert saved_second is not None
             assert saved_first.birth_date == birth_date
             assert saved_second.birth_date == birth_date
-            assert saved_first.interests == ["science", "culture"]
+            assert saved_first.interests == interests
             assert saved_second.interests == []
     finally:
         if created_ids:

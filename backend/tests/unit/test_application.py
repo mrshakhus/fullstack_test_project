@@ -1,10 +1,11 @@
 from unittest.mock import AsyncMock, Mock, create_autospec
 
 import pytest
+from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app import main
-from app.config.base import Settings
+from app.config.base import ApiSettings, Settings
 from app.db.session import Database
 
 
@@ -22,6 +23,14 @@ def database_resources() -> tuple[Database, AsyncMock]:
     return _new_database()
 
 
+@pytest.fixture
+def api_settings(synthetic_settings: Settings) -> ApiSettings:
+    return ApiSettings.model_validate(
+        synthetic_settings.model_dump()
+        | {"guest_session_secret": SecretStr("synthetic-guest-key-only-for-unit-tests")}
+    )
+
+
 @pytest.fixture(autouse=True)
 def database_factory(
     monkeypatch: pytest.MonkeyPatch, database_resources: tuple[Database, AsyncMock]
@@ -33,9 +42,9 @@ def database_factory(
 
 
 @pytest.fixture(autouse=True)
-def settings_loader(monkeypatch: pytest.MonkeyPatch, synthetic_settings: Settings) -> Mock:
-    loader = Mock(spec=main.load_settings, return_value=synthetic_settings)
-    monkeypatch.setattr(main, "load_settings", loader)
+def settings_loader(monkeypatch: pytest.MonkeyPatch, api_settings: ApiSettings) -> Mock:
+    loader = Mock(spec=main.load_api_settings, return_value=api_settings)
+    monkeypatch.setattr(main, "load_api_settings", loader)
     return loader
 
 
@@ -50,21 +59,49 @@ def test_creation_defers_configuration_and_database_resources(
     assert not hasattr(application.state, "database")
 
 
+async def test_lifespan_requires_a_signing_key_before_creating_database_resources(
+    synthetic_settings: Settings, database_factory: Mock, settings_loader: Mock
+) -> None:
+    db_values = synthetic_settings.model_dump()
+    settings_loader.side_effect = lambda: ApiSettings.model_validate(db_values)
+    application = main.create_app()
+
+    with pytest.raises(ValidationError) as error:
+        async with application.router.lifespan_context(application):
+            pytest.fail("Lifespan started without a signing key")
+
+    assert [(item["loc"], item["type"]) for item in error.value.errors()] == [
+        (("guest_session_secret",), "missing")
+    ]
+    database_factory.assert_not_called()
+
+
+@pytest.mark.parametrize("secret", [None, "", "short"], ids=["null", "empty", "too-short"])
+def test_api_settings_reject_invalid_signing_keys(
+    synthetic_settings: Settings, secret: str | None
+) -> None:
+    values = synthetic_settings.model_dump() | {"guest_session_secret": secret}
+    with pytest.raises(ValidationError) as error:
+        ApiSettings.model_validate(values)
+
+    assert [item["loc"] for item in error.value.errors()] == [("guest_session_secret",)]
+
+
 @pytest.mark.parametrize("explicit_settings", [True, False], ids=["explicit", "loaded"])
 async def test_lifespan_uses_selected_settings(
     explicit_settings: bool,
-    synthetic_settings: Settings,
+    api_settings: ApiSettings,
     database_resources: tuple[Database, AsyncMock],
     database_factory: Mock,
     settings_loader: Mock,
 ) -> None:
     database, _ = database_resources
-    application = main.create_app(synthetic_settings if explicit_settings else None)
+    application = main.create_app(api_settings if explicit_settings else None)
 
     async with application.router.lifespan_context(application):
-        assert application.state.settings is synthetic_settings
+        assert application.state.settings is api_settings
         assert application.state.database is database
-        database_factory.assert_called_once_with(synthetic_settings)
+        database_factory.assert_called_once_with(api_settings)
         if explicit_settings:
             settings_loader.assert_not_called()
         else:
@@ -73,10 +110,10 @@ async def test_lifespan_uses_selected_settings(
 
 @pytest.mark.parametrize("failed", [False, True], ids=["normal-exit", "exception"])
 async def test_lifespan_releases_resources_and_clears_state(
-    failed: bool, synthetic_settings: Settings, database_resources: tuple[Database, AsyncMock]
+    failed: bool, api_settings: ApiSettings, database_resources: tuple[Database, AsyncMock]
 ) -> None:
     _, engine_dispose = database_resources
-    application = main.create_app(synthetic_settings)
+    application = main.create_app(api_settings)
 
     async def run_lifespan() -> None:
         async with application.router.lifespan_context(application):
@@ -96,24 +133,22 @@ async def test_lifespan_releases_resources_and_clears_state(
 
 
 async def test_applications_own_independent_resources(
-    synthetic_settings: Settings,
+    api_settings: ApiSettings,
     database_resources: tuple[Database, AsyncMock],
     database_factory: Mock,
 ) -> None:
     database, engine_dispose = database_resources
-    other_settings = synthetic_settings.model_copy(
-        update={"postgres_db": "other_synthetic_database"}
-    )
+    other_settings = api_settings.model_copy(update={"postgres_db": "other_synthetic_database"})
     other_database, other_dispose = _new_database()
     database_factory.side_effect = [database, other_database]
-    first = main.create_app(synthetic_settings)
+    first = main.create_app(api_settings)
     second = main.create_app(other_settings)
 
     async with first.router.lifespan_context(first):
         async with second.router.lifespan_context(second):
             assert first.state.database is database
             assert second.state.database is other_database
-            assert first.state.settings is synthetic_settings
+            assert first.state.settings is api_settings
             assert second.state.settings is other_settings
         other_dispose.assert_awaited_once_with()
         engine_dispose.assert_not_awaited()

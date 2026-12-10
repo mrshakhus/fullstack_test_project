@@ -8,9 +8,9 @@ from app.config.base import Settings
 
 @pytest.fixture(autouse=True)
 def isolated_database_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Убирает настройки БД только на время unit-теста, затем pytest восстанавливает их."""
+    """Изолирует настройки БД и гостевых сессий на время unit-теста."""
     for name in tuple(os.environ):
-        if name.upper().startswith(("POSTGRES_", "TEST_POSTGRES_")):
+        if name.upper().startswith(("POSTGRES_", "TEST_POSTGRES_", "GUEST_SESSION_")):
             monkeypatch.delenv(name)
 
 
