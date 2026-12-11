@@ -41,13 +41,40 @@ npm run build
 
 ### Браузерные тесты
 
-Из `frontend/` в WSL с Linux Node.js 24 после `npm ci`: `npm run test:install` загружает Chromium,
-`npm run test:browser` запускает тесты из `tests/browser/`. Если не хватает системных библиотек,
-пользователь может подготовить их командой `npm exec -- playwright install-deps chromium`;
-она может потребовать прав администратора. Playwright сам запускает отдельный
-Vite на `127.0.0.1:4175` без `.env`, прокси и backend. Тестовые конфиги не входят в Docker-образ
-приложения: проверяй их из WSL. `No tests found` означает отсутствие запущенных тестов,
-а не успешный прогон.
+Из корня репозитория с Python 3.11+ и доступом к локальному Docker через Unix-сокет:
+
+```bash
+python3 frontend/scripts/run_playwright.py browser
+python3 frontend/scripts/run_playwright.py e2e
+```
+
+Обе команды собирают один образ из `frontend/Dockerfile.playwright` с Node.js 24 и Chromium.
+Версию базового образа обновляй вместе с `@playwright/test`. Для первой сборки нужен доступ
+к публичным реестрам; Node.js и Chromium на хосте не нужны.
+
+- **`browser`** запускает `frontend/tests/browser/` в одноразовом контейнере с `--network none`.
+  Playwright сам запускает Vite на `127.0.0.1:4175` внутри контейнера, без `.env`, прокси и backend.
+- **`e2e`** запускает `frontend/tests/e2e/`. Нужен Docker Compose версии 2.24.4 или новее.
+  Скрипт проверяет наличие сценариев до запуска стека. Если они есть, он создаёт
+  отдельный Compose-проект с новой PostgreSQL на `tmpfs` и генерирует тестовые пароли и ключ
+  гостевой сессии. После успешных миграций стартует FastAPI; Playwright ждёт его готовности
+  и обращается к `/api` через Vite. Рабочие `.env` и `.env.test` не используются. Сеть внутренняя,
+  порты не публикуются. Скрипт удаляет созданный им стек и при успешном прогоне, и при ошибке.
+
+Сценарии пока не добавлены. `No tests found` даёт ненулевой код выхода; в E2E при этом БД
+не запускается и миграции не применяются.
+
+### Тесты раннера Playwright
+
+Из корня репозитория, после подготовки `backend/.venv` командой `uv sync --locked` из `backend/`:
+
+```bash
+backend/.venv/bin/python -m pytest -c backend/pyproject.toml frontend/tests/runner
+```
+
+Тесты запускают `run_playwright.py` с подставным `docker` и проверяют команды, коды выхода
+и уборку проекта. Настоящие Docker, браузер и БД не нужны. Успех — выполненные тесты и код `0`.
+`tests/runner/` не входит в образ Playwright.
 
 ### Генерация типов API
 

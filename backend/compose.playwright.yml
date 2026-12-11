@@ -1,0 +1,63 @@
+# Дополнение к compose.test.yml только для браузерных E2E.
+services:
+  postgres_test:
+    ports: !reset []
+
+  migrator:
+    image: dayspace-playwright-api:local
+    pull_policy: never
+    command: ["python", "-m", "scripts.migrate_test_db"]
+    environment:
+      TEST_POSTGRES_HOST: postgres_test
+      TEST_POSTGRES_PORT: "5432"
+      TEST_POSTGRES_USER: ${TEST_POSTGRES_USER:?Set TEST_POSTGRES_USER}
+      TEST_POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Set TEST_POSTGRES_PASSWORD}
+      TEST_POSTGRES_DB: ${TEST_POSTGRES_DB:?Set TEST_POSTGRES_DB}
+    volumes:
+      - ./scripts:/code/scripts:ro
+      - ./tests/__init__.py:/code/tests/__init__.py:ro
+      - ./tests/utils:/code/tests/utils:ro
+    depends_on:
+      postgres_test:
+        condition: service_healthy
+    networks: [test_db]
+
+  api:
+    image: dayspace-playwright-api:local
+    build:
+      context: .
+    pull_policy: never
+    environment:
+      POSTGRES_HOST: postgres_test
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${TEST_POSTGRES_USER:?Set TEST_POSTGRES_USER}
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Set TEST_POSTGRES_PASSWORD}
+      POSTGRES_DB: ${TEST_POSTGRES_DB:?Set TEST_POSTGRES_DB}
+      GUEST_SESSION_SECRET: ${PLAYWRIGHT_GUEST_SESSION_SECRET:?Set PLAYWRIGHT_GUEST_SESSION_SECRET}
+      GUEST_SESSION_SECURE: "false"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/openapi.json', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    networks: [test_db]
+
+  playwright:
+    image: dayspace-playwright:local
+    pull_policy: never
+    command: ["npm", "run", "test:e2e"]
+    init: true
+    shm_size: 1gb
+    environment:
+      API_PROXY_TARGET: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [test_db]
+
+networks:
+  test_db:
+    internal: true

@@ -12,7 +12,8 @@ FastAPI обслуживает гостевые сессии и профили, 
 - [Base и mixins](../../backend/app/db/base.py), [ресурсы БД](../../backend/app/db/session.py),
   [транзакции](../../backend/app/db/transactions.py).
 - [Alembic](../../backend/app/alembic/), [Compose приложения](../../backend/docker-compose.yml),
-  [отдельный Compose для тестов](../../backend/compose.test.yml).
+  [отдельный Compose для тестов](../../backend/compose.test.yml),
+  [дополнение для браузерных E2E](../../backend/compose.playwright.yml).
 - [Роутер гостевых сессий](../../backend/app/api/guest_session/router.py),
   [роутер профиля](../../backend/app/api/profile/router.py).
 - [Политика кэширования гостевого API](../../backend/app/core/cache_control.py).
@@ -71,6 +72,10 @@ uv run --no-sync python -m scripts.run_tests integration tests/integration/test_
 loopback-порт (5032 по образцу). Он создаёт Compose-проект с уникальным именем и PostgreSQL
 на `tmpfs`, применяет миграции к тестовой БД, дважды запускает integration в отдельных
 процессах и убирает свой Compose-проект. Тестовые пароли не должны совпадать с рабочими.
+
+Браузерный E2E использует тот же `compose.test.yml` и `scripts.migrate_test_db`, но запускает
+свой экземпляр PostgreSQL без публикации порта и не запускает pytest.
+[Запуск и жизненный цикл E2E](../../frontend/AGENTS.md#браузерные-тесты).
 
 ## Профиль пользователя: план реализации
 

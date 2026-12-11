@@ -2,6 +2,7 @@
 /dist/
 /playwright-report/
 /test-results/
+__pycache__/
 *.tsbuildinfo
 .env
 .env.*

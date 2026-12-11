@@ -46,8 +46,18 @@ npm run dev
 
 ## Тесты
 
-Для frontend подготовлен [запуск браузерных тестов в Chromium](frontend/AGENTS.md#браузерные-тесты).
-Сами тестовые сценарии пока не добавлены.
+Из корня репозитория с Python 3.11+ и локальным Docker:
+
+```bash
+python3 frontend/scripts/run_playwright.py browser  # С заглушкой API, без внешней сети
+python3 frontend/scripts/run_playwright.py e2e      # С реальным FastAPI и временной PostgreSQL
+```
+
+Обе команды используют один образ с Chromium. E2E не подключается к рабочей или уже
+запущенной тестовой БД. Сценариев пока нет: `No tests found` — ожидаемая ошибка, при которой
+E2E-стек не запускается. Подробнее — [браузерные тесты](frontend/AGENTS.md#браузерные-тесты).
+[Тесты самого раннера](frontend/AGENTS.md#тесты-раннера-playwright) запускаются отдельно через
+pytest, без Docker.
 
 Из `backend/` установите окружение командой `uv sync --locked`, затем выполните:
 

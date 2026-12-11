@@ -11,5 +11,12 @@
     "verbatimModuleSyntax": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "vite.config.ts", "vite.browser.config.ts", "playwright.config.ts"]
+  "include": [
+    "src",
+    "tests",
+    "vite.config.ts",
+    "vite.browser.config.ts",
+    "playwright.config.ts",
+    "playwright.e2e.config.ts"
+  ]
 }
