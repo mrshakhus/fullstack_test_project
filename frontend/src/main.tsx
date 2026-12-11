@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ProfilePage } from './pages/profile/ProfilePage';
 
 const root = document.getElementById('root');
 
@@ -9,9 +10,6 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <main>
-      <h1>DaySpace</h1>
-      <p>Личный кабинет в разработке.</p>
-    </main>
+    <ProfilePage />
   </StrictMode>,
 );

@@ -1,0 +1,178 @@
+:root {
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  color: #172f29;
+  background: #edf4ef;
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+}
+
+.profile-page {
+  max-inline-size: 58rem;
+  padding: clamp(1.25rem, 5vw, 4rem);
+  margin-inline: auto;
+}
+
+.profile-header {
+  margin-block-end: 1.5rem;
+}
+
+.profile-header p {
+  margin: 0;
+}
+
+.profile-brand {
+  color: #236449;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+}
+
+.profile-header h1 {
+  margin: 0.25rem 0 0.5rem;
+  font-size: clamp(1.8rem, 5vw, 3rem);
+  line-height: 1.15;
+}
+
+.profile-layout {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+@media (min-width: 48rem) {
+  .profile-layout:has(.profile-summary) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  }
+}
+
+.profile-card {
+  margin: 0;
+  padding: clamp(1rem, 4vw, 1.75rem);
+  border: 1px solid #c8d9cf;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.profile-fields,
+.profile-interests {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.profile-section-title {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.profile-label {
+  display: block;
+  padding: 0;
+  font-weight: 650;
+}
+
+.profile-date {
+  box-sizing: border-box;
+  inline-size: min(100%, 16rem);
+  min-block-size: 2.75rem;
+  margin-block: 0.375rem 1.25rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #6f8a7b;
+  border-radius: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+}
+
+.profile-note {
+  margin: 0 0 0.75rem;
+  color: #4a6257;
+}
+
+.profile-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.profile-choice {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-block-size: 2.75rem;
+  padding-inline: 0.75rem;
+  border: 1px solid #829d8d;
+  border-radius: 0.5rem;
+  cursor: pointer;
+}
+
+.profile-choice:has(:checked) {
+  background: #e3f3e8;
+  border-color: #236449;
+}
+
+.profile-choice input {
+  inline-size: 1rem;
+  block-size: 1rem;
+  margin: 0;
+  accent-color: #236449;
+}
+
+.profile-button {
+  min-block-size: 2.75rem;
+  margin-block-start: 1.25rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  color: #fff;
+  background: #1c6045;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.profile-button:hover:not(:disabled) {
+  background: #154b35;
+}
+
+.profile-fields:disabled,
+.profile-button:disabled {
+  opacity: 0.7;
+}
+
+.profile-page :focus-visible {
+  outline: 3px solid #095ca1;
+  outline-offset: 3px;
+}
+
+.profile-feedback:not(:empty),
+.profile-error {
+  margin: 0.75rem 0 0;
+}
+
+.profile-feedback {
+  color: #1c6045;
+}
+
+.profile-error {
+  color: #9c2c2c;
+}
+
+.profile-summary dl {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.profile-summary dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+}

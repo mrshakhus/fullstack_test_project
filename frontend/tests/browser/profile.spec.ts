@@ -1,0 +1,62 @@
+import { expect, test } from '@playwright/test';
+import type { ProfileRead, ProfileWrite } from '../../src/shared/api/generated/types.gen';
+
+test('после ошибки сохранения черновик остаётся и его можно отправить повторно', async ({ page }) => {
+  const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['science'] };
+  const savedProfile: ProfileRead = { ...draft, age: 26, zodiac_sign: 'taurus' };
+  const calls: string[] = [];
+  const saveBodies: unknown[] = [];
+
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+    const request = route.request();
+    const call = `${request.method()} ${new URL(request.url()).pathname}`;
+    calls.push(call);
+
+    if (call === 'POST /api/guest-session') {
+      await route.fulfill({ status: 204 });
+    } else if (call === 'GET /api/profile') {
+      await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
+    } else if (call === 'PUT /api/profile') {
+      saveBodies.push(request.postDataJSON());
+      if (saveBodies.length === 1) {
+        await route.fulfill({ status: 500, body: 'Internal Server Error' });
+      } else {
+        await route.fulfill({ status: 201, json: savedProfile });
+      }
+    } else {
+      await route.abort();
+    }
+  });
+
+  await page.goto('/');
+  const birthDate = page.getByLabel('Дата рождения');
+  const science = page.getByRole('checkbox', { name: 'Наука' });
+  const save = page.getByRole('button', { name: 'Сохранить профиль' });
+  const summary = page.getByRole('region', { name: 'По дате рождения' });
+
+  await expect(birthDate).toHaveValue('');
+  await expect(science).not.toBeChecked();
+  await expect(summary).toHaveCount(0);
+
+  await birthDate.fill(draft.birth_date);
+  await science.check();
+  await save.click();
+
+  await expect(page.getByRole('alert')).toContainText('Не удалось сохранить профиль');
+  await expect(birthDate).toHaveValue(draft.birth_date);
+  await expect(science).toBeChecked();
+
+  await save.click();
+
+  await expect(page.getByRole('status')).toHaveText('Профиль сохранён.');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(summary.getByText('26', { exact: true })).toBeVisible();
+  await expect(summary.getByText('Телец', { exact: true })).toBeVisible();
+  expect(calls).toEqual([
+    'POST /api/guest-session',
+    'GET /api/profile',
+    'PUT /api/profile',
+    'PUT /api/profile',
+  ]);
+  expect(saveBodies).toEqual([draft, draft]);
+});

@@ -7,6 +7,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
+      // Vite uses this as the HMR WebSocket ping interval. Keep the WSL forwarding path active.
+      ws: { timeout: 5_000 },
       proxy: {
         '/api': {
           target: API_PROXY_TARGET || 'http://127.0.0.1:8031',
