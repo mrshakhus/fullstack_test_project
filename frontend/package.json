@@ -33,5 +33,13 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.75.0",
     "vite": "8.4.2"
+  },
+  "overrides": {
+    "@hey-api/shared": {
+      "cross-spawn": "7.1.2"
+    },
+    "@hey-api/json-schema-ref-parser": {
+      "js-yaml": "4.3.2"
+    }
   }
 }
