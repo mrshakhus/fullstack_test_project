@@ -5,6 +5,7 @@ from fastapi import FastAPI
 
 from app.api.guest_session.router import router as guest_session_router
 from app.api.habits.router import router as habits_router
+from app.api.news.router import router as news_router
 from app.api.profile.router import router as profile_router
 from app.config.base import ApiSettings, load_api_settings
 from app.core.cache_control import NoStoreMiddleware
@@ -44,6 +45,7 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     application.include_router(guest_session_router, prefix=API_PREFIX)
     application.include_router(profile_router, prefix=API_PREFIX)
     application.include_router(habits_router, prefix=API_PREFIX)
+    application.include_router(news_router, prefix=API_PREFIX)
     return application
 
 
