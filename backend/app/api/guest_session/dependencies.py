@@ -1,7 +1,7 @@
 from time import time
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request
 
 from app.api.guest_session.service import verify_guest_session
 from app.config.base import ApiSettings
@@ -28,8 +28,8 @@ def read_guest_id(
 def require_guest_id(guest_id: UUID | None = Depends(read_guest_id)) -> UUID:
     if guest_id is None:
         raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            "Требуется гостевая сессия",
+            status_code=401,
+            detail="Требуется гостевая сессия",
             headers={"WWW-Authenticate": "GuestSession"},
         )
     return guest_id
@@ -39,4 +39,4 @@ def require_same_origin(request: Request) -> None:
     """Отклоняет запись с другого origin; клиенты без Origin могут работать напрямую."""
     origin = request.headers.get("origin")
     if origin is not None and origin != f"{request.url.scheme}://{request.url.netloc}":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Недопустимый источник запроса")
+        raise HTTPException(status_code=403, detail="Недопустимый источник запроса")

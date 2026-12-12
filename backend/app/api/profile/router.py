@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guest_session.dependencies import require_guest_id, require_same_origin
@@ -24,7 +24,7 @@ async def get_profile(
 ) -> ProfileRead:
     profile = await ProfileService(session).get_profile(guest_id)
     if profile is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Профиль не найден")
+        raise HTTPException(status_code=404, detail="Профиль не найден")
     details = calculate_birth_details(profile.birth_date, as_of=datetime.now(UTC).date())
     return ProfileRead(
         birth_date=profile.birth_date,
@@ -53,7 +53,7 @@ async def save_profile(
         details = calculate_birth_details(data.birth_date, as_of=datetime.now(UTC).date())
     except ValueError as error:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=422,
             detail=[{"loc": ["body", "birth_date"], "msg": str(error), "type": "value_error"}],
         ) from error
 
@@ -61,7 +61,7 @@ async def save_profile(
         guest_id, data.birth_date, data.interests, commit=True
     )
     if created:
-        response.status_code = status.HTTP_201_CREATED
+        response.status_code = 201
     return ProfileRead(
         birth_date=data.birth_date,
         interests=list(data.interests),
