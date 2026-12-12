@@ -28,6 +28,8 @@
 ## Выбор стандартов и skills
 - При изменении Python-кода, зависимостей или инструментов читай
   [Python-стандарт](../.agents/rules/backend/python-standards.md).
+- При работе с HTTP-ответами, OpenAPI и параметрами или зависимостями FastAPI читай
+  [стандарт HTTP-контракта](../.agents/rules/backend/api-contract.md).
 - При работе с SQLAlchemy, запросами, транзакциями или Alembic читай
   [стандарт БД](../.agents/rules/backend/database.md).
 - При изменении поведения, написании тестов или оценке покрытия читай
