@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { HabitForDay } from '../../shared/api/generated/types.gen';
+import { useEffect, useRef, useState } from 'react';
+import type { HabitRead } from '../../shared/api/generated/types.gen';
 import { loadHabitHistory } from '../../shared/api/habits';
 import { displayDay, shiftDay } from '../../shared/lib/calendar-date';
 
@@ -39,14 +39,22 @@ function HistoryContent({ habitId, date, fromDate }: { habitId: string; date: st
   return <ul>{history.dates.map((day) => <li key={day}><time dateTime={day}>{displayDay(day)}</time></li>)}</ul>;
 }
 
-export function HabitHistory({ habit, date }: { habit: HabitForDay; date: string }) {
+type HabitHistoryProps = { habit: HabitRead; date: string; revision: number; onClose: () => void };
+
+export function HabitHistory({ habit, date, revision, onClose }: HabitHistoryProps) {
   const fromDate = shiftDay(date, -6);
+  const habitId = habit.id;
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => { titleRef.current?.focus(); }, [habitId]);
+
   return (
-    <section className="habit-history" aria-labelledby="habit-history-title">
-      <h3 id="habit-history-title">История: {habit.name}</h3>
+    <section className="habit-history" id="habit-history" aria-labelledby="habit-history-title">
+      <h3 id="habit-history-title" ref={titleRef} tabIndex={-1}>История: {habit.name}</h3>
       <p className="dashboard-note">С <time dateTime={fromDate}>{displayDay(fromDate)}</time>{' '}
         по <time dateTime={date}>{displayDay(date)}</time> включительно.</p>
-      <HistoryContent key={String(habit.completed)} habitId={habit.id} date={date} fromDate={fromDate} />
+      <HistoryContent key={`${habitId}:${date}:${revision}`} habitId={habitId} date={date} fromDate={fromDate} />
+      <button type="button" className="dashboard-button habit-history-close" onClick={onClose}>Закрыть историю</button>
     </section>
   );
 }

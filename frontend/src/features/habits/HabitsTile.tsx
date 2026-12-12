@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { HabitForDay, HabitListRead } from '../../shared/api/generated/types.gen';
+import type { HabitForDay, HabitListRead, HabitRead } from '../../shared/api/generated/types.gen';
 import { createHabit, listHabits, setHabitCompletion } from '../../shared/api/habits';
 import { displayDay } from '../../shared/lib/calendar-date';
 import { HabitHistory } from './HabitHistory';
@@ -53,15 +53,20 @@ function HabitForm({ onCreated }: { onCreated: () => void }) {
 }
 
 type ListState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; page: HabitListRead };
-type DayProps = { date: string; pendingByDate: Map<string, Promise<void>> };
+type DayProps = {
+  date: string;
+  pendingByDate: Map<string, Promise<void>>;
+  historyId?: string;
+  onToggleHistory: (habit: HabitRead, opener: HTMLButtonElement) => void;
+  onCompletionSaved: (habitId: string) => void;
+};
 
-function HabitsForDay({ date, pendingByDate }: DayProps) {
+function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompletionSaved }: DayProps) {
   const [list, setList] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   const [savingHabit, setSavingHabit] = useState<string>();
   const [failedHabit, setFailedHabit] = useState<string>();
-  const [historyId, setHistoryId] = useState<string>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,6 +113,7 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
           items: current.page.items.map((item) => item.id === habit.id ? { ...item, completed } : item),
         },
       } : current);
+      onCompletionSaved(habit.id);
     } catch {
       setFailedHabit(habit.id);
     } finally {
@@ -145,7 +151,8 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
               </label>
               <button type="button" className="dashboard-button" aria-label={`История: ${habit.name}`}
                 aria-expanded={historyId === habit.id}
-                onClick={() => setHistoryId((current) => current === habit.id ? undefined : habit.id)}>
+                aria-controls={historyId === habit.id ? 'habit-history' : undefined}
+                onClick={(event) => onToggleHistory(habit, event.currentTarget)}>
                 История
               </button>
             </div>
@@ -153,7 +160,6 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
             {failedHabit === habit.id && <p className="dashboard-error" role="alert">
               Не удалось изменить отметку. Повторите действие.
             </p>}
-            {historyId === habit.id && <HabitHistory habit={habit} date={date} />}
           </li>
         ))}
       </ul>
@@ -171,14 +177,39 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
 export function HabitsTile({ selectedDate }: { selectedDate: string }) {
   const [revision, setRevision] = useState(0);
   const [pendingByDate] = useState(() => new Map<string, Promise<void>>());
+  const [history, setHistory] = useState<{ habit: HabitRead; revision: number }>();
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const historyOpener = useRef<HTMLButtonElement>(null);
+
+  function closeHistory() {
+    setHistory(undefined);
+    const opener = historyOpener.current;
+    if (opener?.isConnected) opener.focus();
+    else titleRef.current?.focus();
+  }
+
+  function toggleHistory(habit: HabitRead, opener: HTMLButtonElement) {
+    if (history?.habit.id === habit.id) {
+      closeHistory();
+      return;
+    }
+    historyOpener.current = opener;
+    setHistory({ habit, revision: 0 });
+  }
 
   return (
     <section className="dashboard-tile" aria-labelledby="habits-title">
-      <h2 id="habits-title">Привычки</h2>
+      <h2 id="habits-title" ref={titleRef} tabIndex={-1}>Привычки</h2>
       <p className="dashboard-note">Отметки на <time dateTime={selectedDate}>{displayDay(selectedDate)}</time></p>
       <HabitForm onCreated={() => setRevision((value) => value + 1)} />
-      {/* Список и история принадлежат конкретному дню; ответы старого экземпляра не меняют новый. */}
-      <HabitsForDay key={`${selectedDate}:${revision}`} date={selectedDate} pendingByDate={pendingByDate} />
+      {history && (
+        <HabitHistory habit={history.habit} date={selectedDate} revision={history.revision} onClose={closeHistory} />
+      )}
+      {/* Список сбрасывается при смене дня, выбранная для истории привычка — нет. */}
+      <HabitsForDay key={`${selectedDate}:${revision}`} date={selectedDate} pendingByDate={pendingByDate}
+        historyId={history?.habit.id} onToggleHistory={toggleHistory}
+        onCompletionSaved={(habitId) => setHistory((current) => current?.habit.id === habitId
+          ? { ...current, revision: current.revision + 1 } : current)} />
     </section>
   );
 }

@@ -134,6 +134,7 @@ test('создание требует валидного имени и ручн�
   const firstHistory = pauseResponse();
   const posted: unknown[] = [];
   let historyRequests = 0;
+  let todayCompleted = false;
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const request = route.request();
     const { pathname, searchParams } = new URL(request.url());
@@ -147,28 +148,39 @@ test('создание требует валидного имени и ручн�
       if (posted.length === 1) await route.fulfill({ status: 500 });
       else await route.fulfill({ status: 201, json: habit });
     } else if (call === 'GET /api/habits') {
-      expect(searchParams.get('date')).toBe(today);
+      const date = searchParams.get('date') ?? '';
+      expect([today, previous]).toContain(date);
       const offset = searchParams.get('offset');
       expect([null, '50']).toContain(offset);
-      const result: HabitListRead = { date: today, items: [], next_offset: null };
+      const result: HabitListRead = { date, items: [], next_offset: null };
       if (offset === null) {
         result.items = Array.from({ length: 50 }, (_, index) => ({
           id: String(index), name: `Привычка ${index + 1}`, completed: false,
         }));
         result.next_offset = posted.length > 1 ? 50 : null;
       } else if (offset === '50') {
-        result.items = [{ ...habit, completed: false }];
+        result.items = [{ ...habit, completed: date === today && todayCompleted }];
       }
       await route.fulfill({ json: result });
+    } else if (call === `PUT ${completions}/${today}`) {
+      todayCompleted = true;
+      await route.fulfill({ status: 204 });
     } else if (call === `GET ${completions}`) {
-      expect(searchParams.get('from_date')).toBe('2026-02-23');
-      expect(searchParams.get('to_date')).toBe(today);
-      historyRequests += 1;
-      if (historyRequests === 1) {
-        await firstHistory.wait;
-        await route.fulfill({ status: 500 });
+      const to = searchParams.get('to_date');
+      const from = searchParams.get('from_date');
+      if (to === previous) {
+        expect(from).toBe('2026-02-22');
+        await route.fulfill({ json: { completed_dates: ['2026-02-22'] } });
       } else {
-        await route.fulfill({ json: { completed_dates: [] } });
+        expect(to).toBe(today);
+        expect(from).toBe('2026-02-23');
+        historyRequests += 1;
+        if (historyRequests === 1) {
+          await firstHistory.wait;
+          await route.fulfill({ status: 500 });
+        } else {
+          await route.fulfill({ json: { completed_dates: todayCompleted ? [today] : [] } });
+        }
       }
     } else {
       await route.abort();
@@ -211,4 +223,16 @@ test('создание требует валидного имени и ручн�
   await expect(history.getByRole('alert')).toHaveText('Не удалось загрузить историю.');
   await history.getByRole('button', { name: 'Повторить загрузку истории' }).click();
   await expect(history.getByText('За этот период отметок нет.')).toBeVisible();
+  await habits.getByRole('checkbox', { name: habit.name }).click();
+  await expect(history.getByRole('listitem')).toHaveText('1 марта 2026 г.');
+
+  const prevButton = page.getByRole('button', { name: 'Предыдущий день' });
+  await prevButton.press('Enter');
+  await expect(page.getByLabel('Выбранная дата')).toHaveValue(previous);
+  await expect(habits.getByRole('checkbox', { name: habit.name })).toHaveCount(0);
+  await expect(history.getByRole('listitem')).toHaveText('22 февраля 2026 г.');
+  await expect(prevButton).toBeFocused();
+  await history.getByRole('button', { name: 'Закрыть историю' }).press('Enter');
+  await expect(history).toHaveCount(0);
+  await expect(habits.getByRole('heading', { name: 'Привычки' })).toBeFocused();
 });
