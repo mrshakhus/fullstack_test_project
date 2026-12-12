@@ -6,9 +6,11 @@ const baseURL = `http://${host}:${port}`;
 
 export default defineConfig({
   testDir: './tests/browser',
+  outputDir: './test-results/browser-local',
   use: {
     baseURL,
     serviceWorkers: 'block',
+    screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],

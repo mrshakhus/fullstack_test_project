@@ -48,9 +48,17 @@ services:
   playwright:
     image: dayspace-playwright:local
     pull_policy: never
-    command: ["npm", "run", "test:e2e"]
+    command: ["sh", "-c", "umask 007; exec npm run test:e2e -- --output=/artifacts/results"]
     init: true
     shm_size: 1gb
+    group_add:
+      - "${PLAYWRIGHT_HOST_RESULTS_DIR_GROUP_ID:?Set PLAYWRIGHT_HOST_RESULTS_DIR_GROUP_ID}"
+    volumes:
+      - type: bind
+        source: ${PLAYWRIGHT_HOST_RESULTS_DIR:?Set PLAYWRIGHT_HOST_RESULTS_DIR}
+        target: /artifacts
+        bind:
+          create_host_path: false
     environment:
       API_PROXY_TARGET: http://api:8000
     depends_on:

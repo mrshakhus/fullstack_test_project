@@ -5,8 +5,10 @@ import os
 import secrets
 import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -16,6 +18,7 @@ from typing import Never
 FRONTEND_DIR = Path(__file__).resolve().parents[1]
 BACKEND_DIR = FRONTEND_DIR.parent / "backend"
 IMAGE = "dayspace-playwright:local"
+ARTIFACTS_MOUNT = "/artifacts"
 WAIT_TIMEOUT_SECONDS = 150
 
 
@@ -55,9 +58,38 @@ def _local_docker() -> tuple[list[str], dict[str, str]]:
     return [executable, "--host", host], env
 
 
+def _artifacts_dir(mode: str) -> Path:
+    """Оставляет отдельный каталог прогона, доступный по группе без запуска от root."""
+    parent = FRONTEND_DIR / "test-results"
+    parent.mkdir(mode=0o700, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix=f"{mode}-", dir=parent))
+    # Файлы контейнера должны наследовать группу папки на хосте.
+    directory.chmod(stat.S_ISGID | 0o770)
+    print(f"Playwright artifacts: {directory}", flush=True)
+    return directory
+
+
 def _run_browser(docker: list[str], env: dict[str, str]) -> Never:
     """Передаёт процесс Docker, чтобы он получал сигналы напрямую."""
-    command = [*docker, "run", "--rm", "--init", "--network", "none", "--shm-size", "1g", IMAGE]
+    artifacts = _artifacts_dir("browser")
+    command = [
+        *docker,
+        "run",
+        "--rm",
+        "--init",
+        "--network",
+        "none",
+        "--shm-size",
+        "1g",
+        "--group-add",
+        str(artifacts.stat().st_gid),
+        "--mount",
+        f"type=bind,source={artifacts},target={ARTIFACTS_MOUNT}",
+        IMAGE,
+        "sh",
+        "-c",
+        f"umask 007; exec npm run test:browser -- --output={ARTIFACTS_MOUNT}/results",
+    ]
     os.execve(docker[0], command, env)
 
 
@@ -85,12 +117,14 @@ def _check_e2e_tests_exist(docker: list[str], env: dict[str, str]) -> None:
 
 @contextmanager
 def _e2e_stack(
-    docker: list[str], env: dict[str, str]
+    docker: list[str], env: dict[str, str], artifacts: Path
 ) -> Generator[tuple[list[str], dict[str, str]], None, None]:
     """Ждёт готовности API и убирает только созданный здесь Compose-проект."""
     project = f"dayspace-e2e-{secrets.token_hex(8)}"
     test_env = {
         **env,
+        "PLAYWRIGHT_HOST_RESULTS_DIR": str(artifacts),
+        "PLAYWRIGHT_HOST_RESULTS_DIR_GROUP_ID": str(artifacts.stat().st_gid),
         "TEST_POSTGRES_HOST": "postgres_test",
         "TEST_POSTGRES_PORT": "5432",
         "TEST_POSTGRES_USER": "dayspace_e2e_user",
@@ -142,7 +176,7 @@ def _e2e_stack(
 
 def _run_e2e(docker: list[str], env: dict[str, str]) -> None:
     _check_e2e_tests_exist(docker, env)
-    with _e2e_stack(docker, env) as (compose, test_env):
+    with _e2e_stack(docker, env, _artifacts_dir("e2e")) as (compose, test_env):
         _run([*compose, "run", "--rm", "--no-deps", "-T", "playwright"], test_env)
 
 

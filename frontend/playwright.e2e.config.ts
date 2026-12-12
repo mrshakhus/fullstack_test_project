@@ -9,6 +9,7 @@ if (env.API_PROXY_TARGET !== 'http://api:8000') {
 export default defineConfig({
   ...browserConfig,
   testDir: './tests/e2e',
+  outputDir: './test-results/e2e-local',
   webServer: {
     command: 'vite --host 127.0.0.1 --port 4175 --strictPort',
     url: 'http://127.0.0.1:4175',

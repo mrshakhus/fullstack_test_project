@@ -65,6 +65,9 @@ python3 frontend/scripts/run_playwright.py e2e
 после перезагрузки в E2E. `No tests found` даёт ненулевой код выхода; в E2E при этом БД
 не запускается и миграции не применяются.
 
+Оба режима печатают путь `Playwright artifacts:` к новому каталогу в `frontend/test-results/`.
+PNG и трассировка сохраняются в нём только при падении теста и остаются после удаления контейнера.
+
 ### Тесты раннера Playwright
 
 Из корня репозитория, после подготовки `backend/.venv` командой `uv sync --locked` из `backend/`:
