@@ -8,17 +8,12 @@ from xml.parsers.expat import ExpatError, ParserCreate
 
 import httpx
 
-from app.api.news.schemas import NewsFeeds, NewsItem, NewsRead, NewsTopic
+from app.api.news.feeds import FEEDS, FeedConfig
+from app.api.news.schemas import NewsFeed, NewsItem, NewsRead
 
 FEED_TIMEOUT_SECONDS = 5.0
 _MAX_FEED_BYTES = 512 * 1024
 _MAX_NEWS_ITEMS = 20
-_SOURCE_HOST = "www.sciencedaily.com"
-_ARTICLE_PATH_PREFIX = "/releases/"
-_FEEDS: dict[NewsTopic, str] = {
-    "science": f"https://{_SOURCE_HOST}/rss/top/science.xml",
-    "health": f"https://{_SOURCE_HOST}/rss/top/health.xml",
-}
 _ITEM_PATH = ["rss", "channel", "item"]
 _ITEM_FIELDS = frozenset({"title", "link", "pubDate"})
 _logger = logging.getLogger(__name__)
@@ -29,13 +24,10 @@ class _InvalidFeed(Exception):
 
 
 async def load_news(client: httpx.AsyncClient) -> NewsRead:
-    """Загружает текущие ленты без хранения; ошибка одной не скрывает результат второй."""
-    science, health = await asyncio.gather(
-        _load_feed(client, "science"),
-        _load_feed(client, "health"),
-    )
+    """Загружает текущие ленты без хранения; сбои не скрывают результаты доступных лент."""
+    results = await asyncio.gather(*(_load_feed(client, feed) for feed in FEEDS))
     by_url: dict[str, NewsItem] = {}
-    for item in chain(science or [], health or []):
+    for item in chain.from_iterable(items for items in results if items is not None):
         previous = by_url.get(item.url)
         if previous is None:
             by_url[item.url] = item
@@ -47,22 +39,25 @@ async def load_news(client: httpx.AsyncClient) -> NewsRead:
     items = sorted(by_url.values(), key=lambda item: item.published_at, reverse=True)
     return NewsRead(
         items=items[:_MAX_NEWS_ITEMS],
-        feeds=NewsFeeds(
-            science="ok" if science is not None else "unavailable",
-            health="ok" if health is not None else "unavailable",
-        ),
+        feeds=[
+            NewsFeed(
+                id=feed.id,
+                source=feed.source,
+                topic=feed.topic,
+                status="ok" if result is not None else "unavailable",
+            )
+            for feed, result in zip(FEEDS, results, strict=True)
+        ],
     )
 
 
-async def _load_feed(client: httpx.AsyncClient, topic: NewsTopic) -> list[NewsItem] | None:
+async def _load_feed(client: httpx.AsyncClient, feed: FeedConfig) -> list[NewsItem] | None:
     try:
         body = bytearray()
         # Тайм-аут HTTPX ограничивает отдельные операции, а этот — всю загрузку ленты.
         async with (
             asyncio.timeout(FEED_TIMEOUT_SECONDS),
-            client.stream(
-                "GET", _FEEDS[topic], headers={"Accept-Encoding": "identity"}
-            ) as response,
+            client.stream("GET", feed.url, headers={"Accept-Encoding": "identity"}) as response,
         ):
             response.raise_for_status()
             if response.headers.get("content-encoding", "identity").lower() != "identity":
@@ -71,13 +66,13 @@ async def _load_feed(client: httpx.AsyncClient, topic: NewsTopic) -> list[NewsIt
                 if len(body) + len(chunk) > _MAX_FEED_BYTES:
                     raise _InvalidFeed("Feed size limit exceeded")
                 body.extend(chunk)
-        return _parse_feed(body, topic)
+        return _parse_feed(body, feed)
     except (httpx.HTTPError, TimeoutError, _InvalidFeed) as error:
-        _logger.warning("News feed unavailable: topic=%s error=%s", topic, type(error).__name__)
+        _logger.warning("News feed unavailable: feed=%s error=%s", feed.id, type(error).__name__)
         return None
 
 
-def _parse_feed(body: bytearray, topic: NewsTopic) -> list[NewsItem]:
+def _parse_feed(body: bytearray, feed: FeedConfig) -> list[NewsItem]:
     path: list[str] = []
     fields: dict[str, list[str]] = {}
     items: list[NewsItem] = []
@@ -91,7 +86,7 @@ def _parse_feed(body: bytearray, topic: NewsTopic) -> list[NewsItem]:
 
     def end_element(_name: str) -> None:
         if path == _ITEM_PATH:
-            item = _parse_item(fields, topic)
+            item = _parse_item(fields, feed)
             if item is not None:
                 items.append(item)
             fields.clear()
@@ -121,14 +116,14 @@ def _parse_feed(body: bytearray, topic: NewsTopic) -> list[NewsItem]:
     return items
 
 
-def _parse_item(fields: dict[str, list[str]], topic: NewsTopic) -> NewsItem | None:
+def _parse_item(fields: dict[str, list[str]], feed: FeedConfig) -> NewsItem | None:
     title = "".join(fields.get("title", [])).strip()
     url = "".join(fields.get("link", [])).strip()
     published_at = _parse_date("".join(fields.get("pubDate", [])).strip())
-    if not title or published_at is None or not _is_article_url(url):
+    if not title or published_at is None or not _is_article_url(url, feed):
         return None
     return NewsItem(
-        title=title, url=url, source="Science Daily", published_at=published_at, topics=[topic]
+        title=title, url=url, source=feed.source, published_at=published_at, topics=[feed.topic]
     )
 
 
@@ -142,7 +137,7 @@ def _parse_date(value: str) -> datetime | None:
     return None
 
 
-def _is_article_url(url: str) -> bool:
+def _is_article_url(url: str, feed: FeedConfig) -> bool:
     if "\\" in url or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url):
         return False
     try:
@@ -152,9 +147,9 @@ def _is_article_url(url: str) -> bool:
     path = unquote(parts.path)
     return (
         parts.scheme == "https"
-        and parts.netloc.lower() == _SOURCE_HOST
-        and parts.path.startswith(_ARTICLE_PATH_PREFIX)
-        and len(parts.path) > len(_ARTICLE_PATH_PREFIX)
+        and parts.netloc.lower() in feed.article_hosts
+        and parts.path.startswith(feed.article_path_prefix)
+        and len(parts.path) > len(feed.article_path_prefix)
         and "\\" not in path
         and not {".", ".."}.intersection(path.split("/"))
     )

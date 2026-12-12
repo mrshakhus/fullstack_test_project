@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from dataclasses import replace
 from xml.sax.saxutils import escape
 
 import httpx
@@ -10,7 +11,28 @@ from app.main import create_app
 
 _SCIENCE = "https://www.sciencedaily.com/rss/top/science.xml"
 _HEALTH = "https://www.sciencedaily.com/rss/top/health.xml"
+_NASA = "https://www.nasa.gov/technology/feed/"
 _RELEASES = "https://www.sciencedaily.com/releases/"
+
+
+def _feed_statuses(
+    *, science: str = "ok", health: str = "ok", nasa: str = "ok"
+) -> list[dict[str, str]]:
+    return [
+        {
+            "id": "sciencedaily-science",
+            "source": "Science Daily",
+            "topic": "science",
+            "status": science,
+        },
+        {
+            "id": "sciencedaily-health",
+            "source": "Science Daily",
+            "topic": "health",
+            "status": health,
+        },
+        {"id": "nasa-technology", "source": "NASA", "topic": "technology", "status": nasa},
+    ]
 
 
 def _item(
@@ -44,7 +66,7 @@ def get_news(monkeypatch: pytest.MonkeyPatch) -> GetNews:
             _transport: httpx.AsyncHTTPTransport, request: httpx.Request
         ) -> httpx.Response:
             assert request.method == "GET"
-            assert str(request.url) in {_SCIENCE, _HEALTH}
+            assert str(request.url) in {_SCIENCE, _HEALTH, _NASA}
             assert "cookie" not in request.headers
             assert "authorization" not in request.headers
             return await transport.handle_async_request(request)
@@ -58,22 +80,27 @@ def get_news(monkeypatch: pytest.MonkeyPatch) -> GetNews:
     return get
 
 
-async def test_news_loads_both_fixed_feeds_concurrently_and_merges_duplicates(
+async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
     get_news: GetNews,
 ) -> None:
     shared = _item("Research & <example>")
     newer = _item("Newer story", f"{_RELEASES}new.htm", "Sat, 12 Dec 2026 15:10:49 +0000")
-    bodies = {_SCIENCE: _rss(shared), _HEALTH: _rss(shared, newer)}
+    nasa = _item(
+        "NASA research",
+        "https://www.nasa.gov/technology/sample/",
+        "Sat, 12 Dec 2026 14:10:49 +0000",
+    )
+    bodies = {_SCIENCE: _rss(shared), _HEALTH: _rss(shared, newer), _NASA: _rss(nasa)}
     seen: set[str] = set()
-    both_started = asyncio.Event()
+    all_started = asyncio.Event()
 
     async def upstream(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         assert url not in seen
         seen.add(url)
-        if seen == {_SCIENCE, _HEALTH}:
-            both_started.set()
-        await both_started.wait()
+        if seen == {_SCIENCE, _HEALTH, _NASA}:
+            all_started.set()
+        await all_started.wait()
         return httpx.Response(200, content=bodies[url])
 
     async with asyncio.timeout(2):
@@ -91,6 +118,13 @@ async def test_news_loads_both_fixed_feeds_concurrently_and_merges_duplicates(
                 "topics": ["health"],
             },
             {
+                "title": "NASA research",
+                "url": "https://www.nasa.gov/technology/sample/",
+                "source": "NASA",
+                "published_at": "2026-12-12T14:10:49Z",
+                "topics": ["technology"],
+            },
+            {
                 "title": "Research & <example>",
                 "url": f"{_RELEASES}sample.htm",
                 "source": "Science Daily",
@@ -98,7 +132,7 @@ async def test_news_loads_both_fixed_feeds_concurrently_and_merges_duplicates(
                 "topics": ["science", "health"],
             },
         ],
-        "feeds": {"science": "ok", "health": "ok"},
+        "feeds": _feed_statuses(),
     }
 
 
@@ -113,7 +147,7 @@ async def test_news_sorts_before_limiting_and_does_not_count_duplicates(
         )
         for i in range(22)
     ]
-    bodies = {_SCIENCE: _rss(*items[:19]), _HEALTH: _rss(*items[17:])}
+    bodies = {_SCIENCE: _rss(*items[:19]), _HEALTH: _rss(*items[17:]), _NASA: _rss()}
 
     result = await get_news(lambda req: httpx.Response(200, content=bodies[str(req.url)]))
 
@@ -141,12 +175,12 @@ async def test_news_sorts_before_limiting_and_does_not_count_duplicates(
 async def test_news_skips_invalid_records_without_marking_the_feed_unavailable(
     get_news: GetNews, invalid_item: str
 ) -> None:
-    bodies = {_SCIENCE: _rss(invalid_item, _item()), _HEALTH: _rss()}
+    bodies = {_SCIENCE: _rss(invalid_item, _item()), _HEALTH: _rss(), _NASA: _rss()}
 
     result = await get_news(lambda req: httpx.Response(200, content=bodies[str(req.url)]))
 
     assert result.status_code == 200
-    assert result.json()["feeds"] == {"science": "ok", "health": "ok"}
+    assert result.json()["feeds"] == _feed_statuses()
     assert [item["title"] for item in result.json()["items"]] == ["Sample research"]
 
 
@@ -154,7 +188,56 @@ async def test_news_empty_feeds_are_not_errors(get_news: GetNews) -> None:
     result = await get_news(lambda _: httpx.Response(200, content=_rss()))
 
     assert result.status_code == 200
-    assert result.json() == {"items": [], "feeds": {"science": "ok", "health": "ok"}}
+    assert result.json() == {"items": [], "feeds": _feed_statuses()}
+
+
+async def test_news_accepts_only_nasa_article_hosts_when_only_nasa_is_available(
+    get_news: GetNews,
+) -> None:
+    nasa_rss = _rss(
+        _item("Main NASA site", "https://www.nasa.gov/missions/example/"),
+        _item("NASA Science site", "https://science.nasa.gov/earth/example/"),
+        _item("Different provider", f"{_RELEASES}foreign.htm"),
+        _item("Lookalike host", "https://science.nasa.gov.example.invalid/earth/example/"),
+    )
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == _NASA:
+            return httpx.Response(200, content=nasa_rss)
+        return httpx.Response(502)
+
+    result = await get_news(upstream)
+
+    assert result.status_code == 200
+    assert result.json()["feeds"] == _feed_statuses(science="unavailable", health="unavailable")
+    assert [(item["title"], item["source"]) for item in result.json()["items"]] == [
+        ("Main NASA site", "NASA"),
+        ("NASA Science site", "NASA"),
+    ]
+
+
+async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_topic(
+    get_news: GetNews, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    feeds = tuple(
+        replace(feed, topic="science") if feed.id == "nasa-technology" else feed
+        for feed in service.FEEDS
+    )
+    monkeypatch.setattr(service, "FEEDS", feeds)
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == _NASA:
+            return httpx.Response(502)
+        return httpx.Response(200, content=_rss())
+
+    result = await get_news(upstream)
+
+    assert result.status_code == 200
+    assert [
+        (feed["id"], feed["status"])
+        for feed in result.json()["feeds"]
+        if feed["topic"] == "science"
+    ] == [("sciencedaily-science", "ok"), ("nasa-technology", "unavailable")]
 
 
 @pytest.mark.parametrize(
@@ -181,12 +264,14 @@ async def test_news_still_serves_the_other_feed_when_one_fails(
     def upstream(request: httpx.Request) -> httpx.Response:
         if str(request.url) == _HEALTH:
             return httpx.Response(200, content=_rss(_item()))
+        if str(request.url) == _NASA:
+            return httpx.Response(200, content=_rss())
         return httpx.Response(status, content=body, headers=headers)
 
     result = await get_news(upstream)
 
     assert result.status_code == 200
-    assert result.json()["feeds"] == {"science": "unavailable", "health": "ok"}
+    assert result.json()["feeds"] == _feed_statuses(science="unavailable")
     assert [item["topics"] for item in result.json()["items"]] == [["health"]]
 
 
@@ -202,6 +287,8 @@ async def test_news_reports_a_timeout_without_discarding_the_working_feed(
                 await asyncio.Future[None]()
             finally:
                 cancelled.set()
+        if str(request.url) == _NASA:
+            return httpx.Response(200, content=_rss())
         return httpx.Response(200, content=_rss(_item()))
 
     async with asyncio.timeout(2):
@@ -209,7 +296,7 @@ async def test_news_reports_a_timeout_without_discarding_the_working_feed(
 
     assert result.status_code == 200
     assert cancelled.is_set()
-    assert result.json()["feeds"] == {"science": "unavailable", "health": "ok"}
+    assert result.json()["feeds"] == _feed_statuses(science="unavailable")
     assert [item["topics"] for item in result.json()["items"]] == [["health"]]
 
 
@@ -228,16 +315,16 @@ async def test_news_stops_reading_when_a_stream_exceeds_the_size_limit(get_news:
     result = await get_news(upstream)
 
     assert result.status_code == 200
-    assert result.json() == {"items": [], "feeds": {"science": "unavailable", "health": "ok"}}
+    assert result.json() == {"items": [], "feeds": _feed_statuses(science="unavailable")}
 
 
-async def test_news_reports_503_if_both_feeds_fail(get_news: GetNews) -> None:
+async def test_news_reports_503_if_all_feeds_fail(get_news: GetNews) -> None:
     result = await get_news(lambda _: httpx.Response(503, content=b"Upstream detail"))
 
     assert result.status_code == 503
     assert result.json() == {
         "items": [],
-        "feeds": {"science": "unavailable", "health": "unavailable"},
+        "feeds": _feed_statuses(science="unavailable", health="unavailable", nasa="unavailable"),
     }
 
 

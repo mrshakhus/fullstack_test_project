@@ -2,23 +2,25 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
 
-type NewsTopic = Literal["science", "health"]
+type NewsTopic = Literal["science", "health", "technology"]
 type FeedStatus = Literal["ok", "unavailable"]
 
 
 class NewsItem(BaseModel):
     title: str
     url: str
-    source: Literal["Science Daily"]
+    source: str
     published_at: AwareDatetime
     topics: list[NewsTopic]
 
 
-class NewsFeeds(BaseModel):
-    science: FeedStatus
-    health: FeedStatus
+class NewsFeed(BaseModel):
+    id: str
+    source: str
+    topic: NewsTopic
+    status: FeedStatus
 
 
 class NewsRead(BaseModel):
     items: list[NewsItem]
-    feeds: NewsFeeds
+    feeds: list[NewsFeed]

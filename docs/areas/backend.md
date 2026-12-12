@@ -17,7 +17,7 @@ FastAPI обслуживает гостевые сессии, профили, п
 - [Роутер гостевых сессий](../../backend/app/api/guest_session/router.py),
    [роутер профиля](../../backend/app/api/profile/router.py),
    [роутер привычек](../../backend/app/api/habits/router.py),
-   [роутер новостей](../../backend/app/api/news/router.py).
+   [роутер новостей](../../backend/app/api/news/router.py) и [реестр RSS](../../backend/app/api/news/feeds.py).
 - [Политика кэширования гостевого API](../../backend/app/core/cache_control.py).
 
 ## Контракты и инварианты
@@ -154,27 +154,38 @@ UUID владельца берётся из сессии, клиент его н
 [Интеграционные тесты](../../backend/tests/integration/test_habits_api.py) проверяют хранение
 без профиля, изоляцию гостей, чтение истории и повторные запросы на временной PostgreSQL.
 
-## Новости ScienceDaily
+## Новости из RSS
 
 `GET /api/news` не принимает параметры и не требует гостевую cookie, профиль или запросы к БД.
-В JSON есть `items` и `feeds: {science, health}`. У новости — `title`, `url`, `source`
-(`Science Daily`), `published_at` (UTC, ISO 8601) и `topics` (`science`, `health` или обе метки).
-При совпадении ссылки метки объединяются, сохраняется более новая публикация. Список
-сортируется по дате убывания и ограничен 20 записями.
+В JSON есть `items` и `feeds`. У новости — `title`, `url`, `source`, `published_at` (UTC,
+ISO 8601) и `topics` (метки `science`, `health`, `technology`). При совпадении ссылки метки
+объединяются, сохраняется более новая публикация. Список сортируется по дате убывания и ограничен
+20 записями, без квот на издателей.
 
-Для каждой рубрики в `feeds` возвращается `ok` или `unavailable`. Если хотя бы одна лента
-прочитана, ответ `200`, в том числе с пустым `items`. Если обе недоступны, ответ `503`,
-`items` пуст, формат ответа тот же. Ответ помечен `Cache-Control: no-store`.
+`feeds` — список объектов `{id, source, topic, status}` в порядке реестра. `id` отличает ленты
+даже в одной рубрике; `status` принимает `ok` или `unavailable`. Если хотя бы одна лента прочитана,
+ответ `200`, в том числе с пустым `items`. Если недоступны все — `503`, `items` пуст, формат
+ответа тот же. Ответ помечен `Cache-Control: no-store`.
 
-Каждый вызов параллельно читает фиксированные HTTPS-ленты [Science] и [Health], без редиректов,
-ключей или передачи гостевой cookie. Лимиты на каждую ленту: 5 секунд на загрузку и 512 КиБ
-на тело ответа. XML с DTD отклоняется. Неполные элементы пропускаются; ссылки ограничены
-`https://www.sciencedaily.com/releases/…`. Статьи не сохраняются, фонового опроса нет.
-[Тесты API](../../backend/tests/unit/test_news.py) используют ASGI и заглушки внешнего HTTP,
-без PostgreSQL и реальной сети.
+| ID ленты | Источник и RSS | Рубрика | Допустимые ссылки |
+|---|---|---|---|
+| `sciencedaily-science` | Science Daily: [Science] | `science` | `www.sciencedaily.com/releases/…` |
+| `sciencedaily-health` | Science Daily: [Health] | `health` | `www.sciencedaily.com/releases/…` |
+| `nasa-technology` | NASA: [Technology] | `technology` | `www.nasa.gov`, `science.nasa.gov` |
+
+Каждый вызов загружает фиксированные HTTPS-ленты параллельно (до трёх соединений), без редиректов,
+ключей или передачи гостевой cookie. На ленту — до 5 секунд и 512 КиБ тела ответа. XML с DTD
+отклоняется, неполные записи пропускаются. Статьи не сохраняются, фонового опроса нет.
+
+Чтобы добавить RSS 2.0, проверьте условия показа заголовков, добавьте запись в
+[`FEEDS`](../../backend/app/api/news/feeds.py) с уникальным `id`, источником, HTTPS-адресом,
+рубрикой и разрешёнными доменами/путём статей. Добавьте пример ответа в
+[тесты API](../../backend/tests/unit/test_news.py); они проверяют контракт через ASGI
+с заглушками HTTP, без PostgreSQL и реальной сети. Загрузка, парсер и роутер общие.
 
 [Science]: https://www.sciencedaily.com/rss/top/science.xml
 [Health]: https://www.sciencedaily.com/rss/top/health.xml
+[Technology]: https://www.nasa.gov/technology/feed/
 
 ## Сигналы обновления (BreakageSignals)
 
