@@ -5,17 +5,19 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guest_session.dependencies import require_guest_id, require_same_origin
+from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
 from app.api.profile.schemas import ProfileRead, ProfileWrite
 from app.api.profile.service import ProfileService, calculate_birth_details
 from app.db.session import get_async_session
 
-router = APIRouter(prefix="/api/profile", tags=["profile"])
-
-
-@router.get(
-    "",
-    responses={401: {"description": "Нет действующей сессии"}, 404: {"description": "Нет профиля"}},
+router = APIRouter(
+    prefix="/api/profile",
+    tags=["profile"],
+    responses={401: GUEST_SESSION_REQUIRED},
 )
+
+
+@router.get("", responses={404: {"description": "Нет профиля"}})
 async def get_profile(
     guest_id: UUID = Depends(require_guest_id),
     session: AsyncSession = Depends(get_async_session),
@@ -34,11 +36,11 @@ async def get_profile(
 
 @router.put(
     "",
+    status_code=200,
     dependencies=[Depends(require_same_origin)],
     responses={
         201: {"model": ProfileRead, "description": "Профиль создан"},
-        401: {"description": "Нет действующей сессии"},
-        403: {"description": "Недопустимый источник запроса"},
+        403: ORIGIN_FORBIDDEN,
     },
 )
 async def save_profile(

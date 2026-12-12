@@ -15,33 +15,37 @@ from app.api.habits.schemas import (
     HabitRead,
 )
 from app.api.habits.service import HabitNotFoundError, HabitService
+from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
 from app.db.session import get_async_session
 
 router = APIRouter(
     prefix="/api/habits",
     tags=["habits"],
-    responses={401: {"description": "Нет действующей сессии"}},
+    responses={401: GUEST_SESSION_REQUIRED},
 )
 
-GuestId = Annotated[UUID, Depends(require_guest_id)]
-DatabaseSession = Annotated[AsyncSession, Depends(get_async_session)]
-_FORBIDDEN = {"description": "Недопустимый источник запроса"}
-_NOT_FOUND = {"description": "Привычка не найдена"}
+_HABIT_NOT_FOUND = {"description": "Привычка не найдена"}
 
 
 @router.post(
     "",
-    status_code=status.HTTP_201_CREATED,
+    status_code=201,
     dependencies=[Depends(require_same_origin)],
-    responses={403: _FORBIDDEN},
+    responses={403: ORIGIN_FORBIDDEN},
 )
-async def create_habit(data: HabitCreate, guest_id: GuestId, session: DatabaseSession) -> HabitRead:
+async def create_habit(
+    data: HabitCreate,
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
+) -> HabitRead:
     return await HabitService(session).create(guest_id, data.name, commit=True)
 
 
 @router.get("")
 async def list_habits(
-    query: Annotated[HabitListQuery, Query()], guest_id: GuestId, session: DatabaseSession
+    query: Annotated[HabitListQuery, Query()],
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
 ) -> HabitListRead:
     return await HabitService(session).list_for_day(
         guest_id, query.date, limit=query.limit, offset=query.offset
@@ -50,12 +54,15 @@ async def list_habits(
 
 @router.put(
     "/{habit_id}/completions/{date}",
-    status_code=status.HTTP_204_NO_CONTENT,
+    status_code=204,
     dependencies=[Depends(require_same_origin)],
-    responses={403: _FORBIDDEN, 404: _NOT_FOUND},
+    responses={403: ORIGIN_FORBIDDEN, 404: _HABIT_NOT_FOUND},
 )
 async def mark_habit_day(
-    habit_id: UUID, date: CalendarDate, guest_id: GuestId, session: DatabaseSession
+    habit_id: UUID,
+    date: CalendarDate,
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
 ) -> None:
     try:
         await HabitService(session).mark_day(guest_id, habit_id, date, commit=True)
@@ -65,12 +72,15 @@ async def mark_habit_day(
 
 @router.delete(
     "/{habit_id}/completions/{date}",
-    status_code=status.HTTP_204_NO_CONTENT,
+    status_code=204,
     dependencies=[Depends(require_same_origin)],
-    responses={403: _FORBIDDEN, 404: _NOT_FOUND},
+    responses={403: ORIGIN_FORBIDDEN, 404: _HABIT_NOT_FOUND},
 )
 async def unmark_habit_day(
-    habit_id: UUID, date: CalendarDate, guest_id: GuestId, session: DatabaseSession
+    habit_id: UUID,
+    date: CalendarDate,
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
 ) -> None:
     try:
         await HabitService(session).unmark_day(guest_id, habit_id, date, commit=True)
@@ -78,12 +88,12 @@ async def unmark_habit_day(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Привычка не найдена") from error
 
 
-@router.get("/{habit_id}/completions", responses={404: _NOT_FOUND})
+@router.get("/{habit_id}/completions", responses={404: _HABIT_NOT_FOUND})
 async def habit_history(
     habit_id: UUID,
     query: Annotated[HabitHistoryQuery, Query()],
-    guest_id: GuestId,
-    session: DatabaseSession,
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
 ) -> HabitHistoryRead:
     try:
         return await HabitService(session).history(

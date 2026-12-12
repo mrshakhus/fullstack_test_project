@@ -1,7 +1,7 @@
 from time import time
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Response
 
 from app.api.guest_session.dependencies import (
     GUEST_SESSION_COOKIE,
@@ -10,6 +10,7 @@ from app.api.guest_session.dependencies import (
     require_same_origin,
 )
 from app.api.guest_session.service import GUEST_SESSION_TTL_SECONDS, sign_guest_session
+from app.api.openapi_responses import ORIGIN_FORBIDDEN
 from app.config.base import ApiSettings
 
 router = APIRouter(prefix="/api/guest-session", tags=["guest-session"])
@@ -17,9 +18,9 @@ router = APIRouter(prefix="/api/guest-session", tags=["guest-session"])
 
 @router.post(
     "",
-    status_code=status.HTTP_204_NO_CONTENT,
+    status_code=204,
     dependencies=[Depends(require_same_origin)],
-    responses={403: {"description": "Недопустимый источник запроса"}},
+    responses={403: ORIGIN_FORBIDDEN},
 )
 def start_guest_session(
     response: Response,
