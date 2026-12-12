@@ -1,0 +1,90 @@
+from datetime import date
+from uuid import UUID
+
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.habits.schemas import HabitForDay, HabitHistoryRead, HabitListRead, HabitRead
+from app.db.models import Habit, HabitCompletion
+from app.db.transactions import transactional
+
+
+class HabitNotFoundError(LookupError):
+    """Привычки нет или она принадлежит другому гостю."""
+
+
+class HabitService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    @transactional
+    async def create(self, guest_id: UUID, name: str, *, commit: bool) -> HabitRead:
+        habit = Habit(guest_id=guest_id, name=name)
+        self.session.add(habit)
+        await self.session.flush()
+        return HabitRead(id=habit.id, name=habit.name)
+
+    async def list_for_day(
+        self, guest_id: UUID, day: date, *, limit: int, offset: int
+    ) -> HabitListRead:
+        completed = (
+            select(HabitCompletion.habit_id)
+            .where(HabitCompletion.habit_id == Habit.id, HabitCompletion.day == day)
+            .exists()
+        )
+        statement = (
+            select(Habit.id, Habit.name, completed)
+            .where(Habit.guest_id == guest_id)
+            .order_by(Habit.created_at, Habit.id)
+            .offset(offset)
+            .limit(limit + 1)
+        )
+        rows = (await self.session.execute(statement)).all()
+        return HabitListRead(
+            date=day,
+            items=[
+                HabitForDay(id=habit_id, name=name, completed=is_completed)
+                for habit_id, name, is_completed in rows[:limit]
+            ],
+            next_offset=offset + limit if len(rows) > limit else None,
+        )
+
+    async def _require_owned_habit(self, guest_id: UUID, habit_id: UUID) -> None:
+        owned_id = await self.session.scalar(
+            select(Habit.id).where(Habit.id == habit_id, Habit.guest_id == guest_id)
+        )
+        if owned_id is None:
+            raise HabitNotFoundError
+
+    @transactional
+    async def mark_day(self, guest_id: UUID, habit_id: UUID, day: date, *, commit: bool) -> None:
+        await self._require_owned_habit(guest_id, habit_id)
+        await self.session.execute(
+            insert(HabitCompletion)
+            .values(habit_id=habit_id, day=day)
+            .on_conflict_do_nothing(index_elements=[HabitCompletion.habit_id, HabitCompletion.day])
+        )
+
+    @transactional
+    async def unmark_day(self, guest_id: UUID, habit_id: UUID, day: date, *, commit: bool) -> None:
+        await self._require_owned_habit(guest_id, habit_id)
+        await self.session.execute(
+            delete(HabitCompletion).where(
+                HabitCompletion.habit_id == habit_id, HabitCompletion.day == day
+            )
+        )
+
+    async def history(
+        self, guest_id: UUID, habit_id: UUID, from_date: date, to_date: date
+    ) -> HabitHistoryRead:
+        await self._require_owned_habit(guest_id, habit_id)
+        statement = (
+            select(HabitCompletion.day)
+            .where(
+                HabitCompletion.habit_id == habit_id,
+                HabitCompletion.day.between(from_date, to_date),
+            )
+            .order_by(HabitCompletion.day)
+        )
+        return HabitHistoryRead(completed_dates=list(await self.session.scalars(statement)))

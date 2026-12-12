@@ -2,6 +2,7 @@
 
 Backend на Python 3.12: FastAPI, PostgreSQL 16, SQLAlchemy и Alembic.
 В DaySpace можно создать и редактировать гостевой профиль с датой рождения и интересами.
+Для календаря готов [API привычек](docs/areas/backend.md#календарь-и-привычки); интерфейс пока не подключён.
 
 ## Запуск backend
 

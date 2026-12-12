@@ -6,6 +6,7 @@
 |---|---|---|
 | Backend, миграции и тестовая среда | `backend/app/`, `backend/tests/`, `backend/scripts/` | [Инфраструктура backend](areas/backend.md) |
 | Гостевая сессия и профиль | `backend/app/api/guest_session/`, `backend/app/api/profile/`, `backend/app/db/models/profile.py` | [Гостевая сессия и профиль](areas/backend.md#профиль-пользователя-план-реализации) |
+| Календарь и привычки | `backend/app/api/habits/`, `backend/app/db/models/habit.py` | [Контракт привычек](areas/backend.md#календарь-и-привычки) |
 | Каркас frontend | `frontend/src/`, `frontend/Dockerfile`, `frontend/vite.config.ts`, `backend/docker-compose.yml` | [Запуск frontend](../README.md#запуск-frontend) |
 | Типы frontend из OpenAPI | `frontend/scripts/generate-api-types.mjs`, `frontend/src/shared/api/generated/` | [Генерация типов API](../frontend/AGENTS.md#генерация-типов-api) |
 | Браузерные проверки frontend: заглушки и E2E | `frontend/scripts/run_playwright.py`, `frontend/Dockerfile.playwright`, `backend/compose.playwright.yml` | [Браузерные тесты](../frontend/AGENTS.md#браузерные-тесты) |

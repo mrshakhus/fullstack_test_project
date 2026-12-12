@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api.guest_session.router import router as guest_session_router
+from app.api.habits.router import router as habits_router
 from app.api.profile.router import router as profile_router
 from app.config.base import ApiSettings, load_api_settings
 from app.core.cache_control import NoStoreMiddleware
@@ -32,10 +33,13 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
 
     application = FastAPI(title="DaySpace API", lifespan=lifespan)
     application.add_middleware(
-        NoStoreMiddleware, paths=frozenset({guest_session_router.prefix, profile_router.prefix})
+        NoStoreMiddleware,
+        paths=frozenset({guest_session_router.prefix, profile_router.prefix}),
+        path_prefixes=frozenset({habits_router.prefix}),
     )
     application.include_router(guest_session_router)
     application.include_router(profile_router)
+    application.include_router(habits_router)
     return application
 
 
