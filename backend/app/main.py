@@ -10,6 +10,8 @@ from app.config.base import ApiSettings, load_api_settings
 from app.core.cache_control import NoStoreMiddleware
 from app.db.session import create_database
 
+API_PREFIX = "/api"
+
 
 def create_app(settings: ApiSettings | None = None) -> FastAPI:
     """Создаёт приложение без чтения dotenv и создания engine при импорте.
@@ -34,12 +36,14 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     application = FastAPI(title="DaySpace API", lifespan=lifespan)
     application.add_middleware(
         NoStoreMiddleware,
-        paths=frozenset({guest_session_router.prefix, profile_router.prefix}),
-        path_prefixes=frozenset({habits_router.prefix}),
+        paths=frozenset(
+            {f"{API_PREFIX}{guest_session_router.prefix}", f"{API_PREFIX}{profile_router.prefix}"}
+        ),
+        path_prefixes=frozenset({f"{API_PREFIX}{habits_router.prefix}"}),
     )
-    application.include_router(guest_session_router)
-    application.include_router(profile_router)
-    application.include_router(habits_router)
+    application.include_router(guest_session_router, prefix=API_PREFIX)
+    application.include_router(profile_router, prefix=API_PREFIX)
+    application.include_router(habits_router, prefix=API_PREFIX)
     return application
 
 

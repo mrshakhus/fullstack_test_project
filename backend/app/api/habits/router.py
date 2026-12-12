@@ -19,7 +19,7 @@ from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
 from app.db.session import get_async_session
 
 router = APIRouter(
-    prefix="/api/habits",
+    prefix="/habits",
     tags=["habits"],
     responses={401: GUEST_SESSION_REQUIRED},
 )

@@ -11,7 +11,7 @@ from app.api.profile.service import ProfileService, calculate_birth_details
 from app.db.session import get_async_session
 
 router = APIRouter(
-    prefix="/api/profile",
+    prefix="/profile",
     tags=["profile"],
     responses={401: GUEST_SESSION_REQUIRED},
 )

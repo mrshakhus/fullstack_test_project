@@ -13,7 +13,7 @@ from app.api.guest_session.service import GUEST_SESSION_TTL_SECONDS, sign_guest_
 from app.api.openapi_responses import ORIGIN_FORBIDDEN
 from app.config.base import ApiSettings
 
-router = APIRouter(prefix="/api/guest-session", tags=["guest-session"])
+router = APIRouter(prefix="/guest-session", tags=["guest-session"])
 
 
 @router.post(
