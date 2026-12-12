@@ -1,0 +1,214 @@
+import { expect, test } from '@playwright/test';
+import type { HabitListRead, HabitRead } from '../../src/shared/api/generated/types.gen';
+
+const habit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0e', name: 'Читать десять минут' };
+const completions = `/api/habits/${habit.id}/completions`;
+const today = '2026-03-01';
+const previous = '2026-02-28';
+
+function pauseResponse() {
+  let release: (() => void) | undefined;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  return { wait, release: () => release?.() };
+}
+
+test.use({ timezoneId: 'America/Los_Angeles' });
+
+for (const width of [320, 1280]) {
+  test(`календарь, повтор отметки и поздний ответ, экран ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.clock.setFixedTime(new Date('2026-03-02T00:30:00Z'));
+    const session = pauseResponse();
+    const deletion = pauseResponse();
+    const calls: string[] = [];
+    const mutations: string[] = [];
+    const completedDates = new Set([today]);
+
+    await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+      const request = route.request();
+      const { pathname, searchParams } = new URL(request.url());
+      const call = `${request.method()} ${pathname}`;
+      calls.push(call);
+      if (call === 'POST /api/guest-session') {
+        await session.wait;
+        await route.fulfill({ status: 204 });
+      } else if (call === 'GET /api/profile') {
+        await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
+      } else if (call === 'GET /api/habits') {
+        const date = searchParams.get('date');
+        expect([today, previous]).toContain(date);
+        await route.fulfill({ json: { date, items: [{ ...habit, completed: completedDates.has(date ?? '') }], next_offset: null } });
+      } else if (call === `PUT ${completions}/${previous}`) {
+        mutations.push(call);
+        expect(request.postData()).toBeNull();
+        if (mutations.length === 1) {
+          await route.fulfill({ status: 500 });
+        } else {
+          completedDates.add(previous);
+          await route.fulfill({ status: 204 });
+        }
+      } else if (call === `DELETE ${completions}/${previous}`) {
+        mutations.push(call);
+        expect(request.postData()).toBeNull();
+        await deletion.wait;
+        completedDates.delete(previous);
+        await route.fulfill({ status: 204 });
+      } else {
+        await route.abort();
+      }
+    });
+
+    await page.goto('/');
+    const day = page.getByLabel('Выбранная дата');
+    await expect(day).toHaveValue(today);
+    await expect(page.getByRole('status')).toHaveText('Открываем гостевую сессию…');
+    await expect.poll(() => calls).toEqual(['POST /api/guest-session']);
+    session.release();
+
+    const calendar = page.getByRole('region', { name: 'Календарь' });
+    const habits = page.getByRole('region', { name: 'Привычки' });
+    const checkbox = habits.getByRole('checkbox', { name: habit.name });
+    await expect(page.getByLabel('Дата рождения')).toHaveValue('');
+    await expect(checkbox).toBeChecked();
+    const calendarBox = await calendar.boundingBox();
+    const habitsBox = await habits.boundingBox();
+    expect(calendarBox).not.toBeNull();
+    expect(habitsBox).not.toBeNull();
+    if (calendarBox && habitsBox) {
+      if (width === 320) expect(habitsBox.y).toBeGreaterThan(calendarBox.y + calendarBox.height);
+      else expect(habitsBox.x).toBeGreaterThan(calendarBox.x + calendarBox.width);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+
+    const previousDay = calendar.getByRole('button', { name: 'Предыдущий день' });
+    await previousDay.focus();
+    await page.keyboard.press('Enter');
+    await expect(day).toHaveValue(previous);
+    await expect(checkbox).toBeVisible();
+    await expect(checkbox).not.toBeChecked();
+
+    for (const control of [
+      calendar.getByRole('button', { name: 'Сегодня' }),
+      calendar.getByRole('button', { name: 'Следующий день' }),
+      habits.getByLabel('Название привычки'),
+      habits.getByRole('button', { name: 'Добавить привычку' }),
+      checkbox,
+    ]) {
+      await page.keyboard.press('Tab');
+      await expect(control).toBeFocused();
+      await expect(control).toHaveCSS('outline-style', 'solid');
+    }
+
+    await page.keyboard.press('Space');
+    await expect(habits.getByRole('alert')).toHaveText('Не удалось изменить отметку. Повторите действие.');
+    await expect(checkbox).not.toBeChecked();
+    await expect(checkbox).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(checkbox).toBeChecked();
+    await expect(habits.getByRole('alert')).toHaveCount(0);
+
+    await page.keyboard.press('Space');
+    await expect(habits.getByText('Сохраняем отметку…')).toBeVisible();
+    await expect(checkbox).toBeChecked();
+    await calendar.getByRole('button', { name: 'Сегодня' }).click();
+    await expect(day).toHaveValue(today);
+    await expect(checkbox).toBeChecked();
+    const deleted = page.waitForResponse((response) => response.request().method() === 'DELETE');
+    deletion.release();
+    const response = await deleted;
+    expect(response.status()).toBe(204);
+    await response.finished();
+    await expect(checkbox).toBeChecked();
+    await previousDay.click();
+    await expect(checkbox).toBeVisible();
+    await expect(checkbox).not.toBeChecked();
+    await calendar.getByRole('button', { name: 'Сегодня' }).click();
+    await expect(checkbox).toBeChecked();
+    expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`]);
+    expect(calls.filter((call) => call === 'POST /api/guest-session')).toHaveLength(1);
+  });
+}
+
+test('создание требует валидного имени и ручного повтора; страницы списка и история загружаются отдельно', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-02T00:30:00Z'));
+  const firstHistory = pauseResponse();
+  const posted: unknown[] = [];
+  let historyRequests = 0;
+  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+    const request = route.request();
+    const { pathname, searchParams } = new URL(request.url());
+    const call = `${request.method()} ${pathname}`;
+    if (call === 'POST /api/guest-session') {
+      await route.fulfill({ status: 204 });
+    } else if (call === 'GET /api/profile') {
+      await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
+    } else if (call === 'POST /api/habits') {
+      posted.push(request.postDataJSON());
+      if (posted.length === 1) await route.fulfill({ status: 500 });
+      else await route.fulfill({ status: 201, json: habit });
+    } else if (call === 'GET /api/habits') {
+      expect(searchParams.get('date')).toBe(today);
+      const offset = searchParams.get('offset');
+      expect([null, '50']).toContain(offset);
+      const result: HabitListRead = { date: today, items: [], next_offset: null };
+      if (offset === null) {
+        result.items = Array.from({ length: 50 }, (_, index) => ({
+          id: String(index), name: `Привычка ${index + 1}`, completed: false,
+        }));
+        result.next_offset = posted.length > 1 ? 50 : null;
+      } else if (offset === '50') {
+        result.items = [{ ...habit, completed: false }];
+      }
+      await route.fulfill({ json: result });
+    } else if (call === `GET ${completions}`) {
+      expect(searchParams.get('from_date')).toBe('2026-02-23');
+      expect(searchParams.get('to_date')).toBe(today);
+      historyRequests += 1;
+      if (historyRequests === 1) {
+        await firstHistory.wait;
+        await route.fulfill({ status: 500 });
+      } else {
+        await route.fulfill({ json: { completed_dates: [] } });
+      }
+    } else {
+      await route.abort();
+    }
+  });
+
+  await page.goto('/');
+  const habits = page.getByRole('region', { name: 'Привычки' });
+  const name = habits.getByLabel('Название привычки');
+  const add = habits.getByRole('button', { name: 'Добавить привычку' });
+  const alert = habits.getByRole('alert');
+  const firstRow = habits.getByRole('checkbox', { name: 'Привычка 1', exact: true });
+  await expect(firstRow).toBeVisible();
+  for (const invalid of ['   ', 'я'.repeat(101)]) {
+    await name.fill(invalid);
+    await add.click();
+    await expect(alert).toContainText('от 1 до 100 символов');
+  }
+  expect(posted).toEqual([]);
+  const draft = `  ${habit.name}  `;
+  await name.fill(draft);
+  await add.click();
+  await expect(alert).toContainText('Не удалось добавить привычку');
+  await expect(name).toHaveValue(draft);
+  expect(posted).toEqual([{ name: habit.name }]);
+  await add.click();
+  await expect(habits.getByText(`Привычка «${habit.name}» добавлена.`)).toBeVisible();
+  await expect(name).toHaveValue('');
+  expect(posted).toEqual([{ name: habit.name }, { name: habit.name }]);
+  await habits.getByRole('button', { name: 'Показать ещё' }).click();
+  await expect(habits.getByRole('checkbox', { name: habit.name })).toBeVisible();
+  await expect(firstRow).toBeVisible();
+  await expect(habits.getByRole('button', { name: 'Показать ещё' })).toHaveCount(0);
+
+  const historyName = `История: ${habit.name}`;
+  await habits.getByRole('button', { name: historyName }).click();
+  const history = habits.getByRole('region', { name: historyName });
+  await expect(history.getByRole('status')).toHaveText('Загружаем историю…');
+  firstHistory.release();
+  await expect(history.getByRole('alert')).toHaveText('Не удалось загрузить историю.');
+  await history.getByRole('button', { name: 'Повторить загрузку истории' }).click();
+  await expect(history.getByText('За этот период отметок нет.')).toBeVisible();
+});

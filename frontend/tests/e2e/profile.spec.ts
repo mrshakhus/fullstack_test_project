@@ -6,7 +6,7 @@ test('новый гость может сохранить и отредакти�
   const science = page.getByRole('checkbox', { name: 'Наука' });
   const sports = page.getByRole('checkbox', { name: 'Спорт' });
   const save = page.getByRole('button', { name: 'Сохранить профиль' });
-  const status = page.getByRole('status');
+  const status = page.getByRole('region', { name: 'Гостевой профиль' }).getByRole('status');
 
   await expect(birthDate).toHaveValue('');
   await birthDate.fill('2000-05-01');

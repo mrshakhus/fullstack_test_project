@@ -4,6 +4,8 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type CalendarDate = string;
+
 /**
  * HTTPValidationError
  */
@@ -12,6 +14,76 @@ export type HttpValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * HabitCreate
+ */
+export type HabitCreate = {
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * HabitForDay
+ */
+export type HabitForDay = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Completed
+     */
+    completed: boolean;
+};
+
+/**
+ * HabitHistoryRead
+ */
+export type HabitHistoryRead = {
+    /**
+     * Completed Dates
+     */
+    completed_dates: Array<string>;
+};
+
+/**
+ * HabitListRead
+ */
+export type HabitListRead = {
+    /**
+     * Date
+     */
+    date: string;
+    /**
+     * Items
+     */
+    items: Array<HabitForDay>;
+    /**
+     * Next Offset
+     */
+    next_offset: number | null;
+};
+
+/**
+ * HabitRead
+ */
+export type HabitRead = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
 };
 
 /**
@@ -175,3 +247,208 @@ export type SaveProfileApiProfilePutResponses = {
 };
 
 export type SaveProfileApiProfilePutResponse = SaveProfileApiProfilePutResponses[keyof SaveProfileApiProfilePutResponses];
+
+export type ListHabitsApiHabitsGetData = {
+    body?: never;
+    path?: never;
+    query: {
+        date: CalendarDate;
+        /**
+         * Limit
+         */
+        limit?: number;
+        /**
+         * Offset
+         */
+        offset?: number;
+    };
+    url: '/api/habits';
+};
+
+export type ListHabitsApiHabitsGetErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListHabitsApiHabitsGetError = ListHabitsApiHabitsGetErrors[keyof ListHabitsApiHabitsGetErrors];
+
+export type ListHabitsApiHabitsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: HabitListRead;
+};
+
+export type ListHabitsApiHabitsGetResponse = ListHabitsApiHabitsGetResponses[keyof ListHabitsApiHabitsGetResponses];
+
+export type CreateHabitApiHabitsPostData = {
+    body: HabitCreate;
+    path?: never;
+    query?: never;
+    url: '/api/habits';
+};
+
+export type CreateHabitApiHabitsPostErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type CreateHabitApiHabitsPostError = CreateHabitApiHabitsPostErrors[keyof CreateHabitApiHabitsPostErrors];
+
+export type CreateHabitApiHabitsPostResponses = {
+    /**
+     * Successful Response
+     */
+    201: HabitRead;
+};
+
+export type CreateHabitApiHabitsPostResponse = CreateHabitApiHabitsPostResponses[keyof CreateHabitApiHabitsPostResponses];
+
+export type UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Habit Id
+         */
+        habit_id: string;
+        /**
+         * Date
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/habits/{habit_id}/completions/{date}';
+};
+
+export type UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Привычка не найдена
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteError = UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteErrors[keyof UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteErrors];
+
+export type UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteResponse = UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteResponses[keyof UnmarkHabitDayApiHabitsHabitIdCompletionsDateDeleteResponses];
+
+export type MarkHabitDayApiHabitsHabitIdCompletionsDatePutData = {
+    body?: never;
+    path: {
+        /**
+         * Habit Id
+         */
+        habit_id: string;
+        /**
+         * Date
+         */
+        date: string;
+    };
+    query?: never;
+    url: '/api/habits/{habit_id}/completions/{date}';
+};
+
+export type MarkHabitDayApiHabitsHabitIdCompletionsDatePutErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Привычка не найдена
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MarkHabitDayApiHabitsHabitIdCompletionsDatePutError = MarkHabitDayApiHabitsHabitIdCompletionsDatePutErrors[keyof MarkHabitDayApiHabitsHabitIdCompletionsDatePutErrors];
+
+export type MarkHabitDayApiHabitsHabitIdCompletionsDatePutResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type MarkHabitDayApiHabitsHabitIdCompletionsDatePutResponse = MarkHabitDayApiHabitsHabitIdCompletionsDatePutResponses[keyof MarkHabitDayApiHabitsHabitIdCompletionsDatePutResponses];
+
+export type HabitHistoryApiHabitsHabitIdCompletionsGetData = {
+    body?: never;
+    path: {
+        /**
+         * Habit Id
+         */
+        habit_id: string;
+    };
+    query: {
+        from_date: CalendarDate;
+        to_date: CalendarDate;
+    };
+    url: '/api/habits/{habit_id}/completions';
+};
+
+export type HabitHistoryApiHabitsHabitIdCompletionsGetErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Привычка не найдена
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type HabitHistoryApiHabitsHabitIdCompletionsGetError = HabitHistoryApiHabitsHabitIdCompletionsGetErrors[keyof HabitHistoryApiHabitsHabitIdCompletionsGetErrors];
+
+export type HabitHistoryApiHabitsHabitIdCompletionsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: HabitHistoryRead;
+};
+
+export type HabitHistoryApiHabitsHabitIdCompletionsGetResponse = HabitHistoryApiHabitsHabitIdCompletionsGetResponses[keyof HabitHistoryApiHabitsHabitIdCompletionsGetResponses];

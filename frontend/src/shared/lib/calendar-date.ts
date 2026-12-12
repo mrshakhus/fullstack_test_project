@@ -1,0 +1,27 @@
+export const firstDay = '0001-01-01';
+export const lastDay = '9999-12-31';
+
+const formatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' });
+
+function calendarDate(year: number, month: number, day: number): string {
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+export function localToday(): string {
+  const now = new Date();
+  return calendarDate(now.getFullYear(), now.getMonth() + 1, now.getDate());
+}
+
+export function shiftDay(day: string, delta: number): string {
+  // Дата уже выбрана: UTC здесь только для календарной арифметики без переходов на летнее время.
+  const shifted = new Date(`${day}T00:00:00Z`);
+  shifted.setUTCDate(shifted.getUTCDate() + delta);
+  const year = shifted.getUTCFullYear();
+  if (year < 1) return firstDay;
+  if (year > 9999) return lastDay;
+  return calendarDate(year, shifted.getUTCMonth() + 1, shifted.getUTCDate());
+}
+
+export function displayDay(day: string): string {
+  return formatter.format(new Date(`${day}T00:00:00Z`));
+}

@@ -2,11 +2,10 @@ import type {
   GetProfileApiProfileGetData,
   ProfileRead,
   ProfileWrite,
-  StartGuestSessionApiGuestSessionPostData,
   ZodiacSign,
 } from './generated/types.gen';
+import { apiRequest } from './request';
 
-const guestSessionPath: StartGuestSessionApiGuestSessionPostData['url'] = '/api/guest-session';
 const profilePath: GetProfileApiProfileGetData['url'] = '/api/profile';
 const zodiacSigns: readonly ZodiacSign[] = [
   'aquarius', 'pisces', 'aries', 'taurus', 'gemini', 'cancer',
@@ -17,15 +16,6 @@ export class ProfileApiError extends Error {
   constructor(readonly status: number) {
     super(`Guest profile API returned HTTP ${status}`);
   }
-}
-
-function request(path: typeof guestSessionPath | typeof profilePath, init?: RequestInit) {
-  return fetch(path, {
-    ...init,
-    mode: 'same-origin',
-    credentials: 'same-origin',
-    signal: AbortSignal.timeout(10_000),
-  });
 }
 
 function isProfile(value: unknown): value is ProfileRead {
@@ -46,13 +36,8 @@ async function readProfile(response: Response): Promise<ProfileRead> {
   return body;
 }
 
-async function startSessionAndReadProfile(): Promise<ProfileRead | null> {
-  const session = await request(guestSessionPath, { method: 'POST' });
-  if (session.status !== 204) {
-    throw new ProfileApiError(session.status);
-  }
-
-  const response = await request(profilePath);
+async function fetchProfile(): Promise<ProfileRead | null> {
+  const response = await apiRequest(profilePath);
   if (response.status === 404) {
     return null;
   }
@@ -65,15 +50,14 @@ async function startSessionAndReadProfile(): Promise<ProfileRead | null> {
 let pendingLoad: Promise<ProfileRead | null> | undefined;
 
 export function loadGuestProfile(): Promise<ProfileRead | null> {
-  // StrictMode повторяет эффект монтирования: два параллельных POST могли бы выдать разные cookie.
-  pendingLoad ??= startSessionAndReadProfile().finally(() => {
+  pendingLoad ??= fetchProfile().finally(() => {
     pendingLoad = undefined;
   });
   return pendingLoad;
 }
 
 export async function saveGuestProfile(profile: ProfileWrite): Promise<ProfileRead> {
-  const response = await request(profilePath, {
+  const response = await apiRequest(profilePath, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(profile),

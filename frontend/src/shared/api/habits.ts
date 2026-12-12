@@ -1,0 +1,100 @@
+import type {
+  CreateHabitApiHabitsPostData,
+  HabitForDay,
+  HabitHistoryApiHabitsHabitIdCompletionsGetData,
+  HabitHistoryRead,
+  HabitListRead,
+  HabitRead,
+  ListHabitsApiHabitsGetData,
+  MarkHabitDayApiHabitsHabitIdCompletionsDatePutData,
+} from './generated/types.gen';
+import { apiRequest } from './request';
+
+const habitsPath: ListHabitsApiHabitsGetData['url'] = '/api/habits';
+function completionsPath(habitId: string): `/api/habits/${string}/completions` {
+  return `${habitsPath}/${encodeURIComponent(habitId)}/completions`;
+}
+
+function isHabit(value: unknown): value is HabitRead {
+  return typeof value === 'object' && value !== null
+    && 'id' in value && typeof value.id === 'string'
+    && 'name' in value && typeof value.name === 'string';
+}
+
+function isHabitForDay(value: unknown): value is HabitForDay {
+  return isHabit(value) && 'completed' in value && typeof value.completed === 'boolean';
+}
+
+function isHabitList(value: unknown): value is HabitListRead {
+  return typeof value === 'object' && value !== null
+    && 'date' in value && typeof value.date === 'string'
+    && 'items' in value && Array.isArray(value.items) && value.items.every(isHabitForDay)
+    && 'next_offset' in value && (value.next_offset === null
+      || (typeof value.next_offset === 'number' && Number.isSafeInteger(value.next_offset) && value.next_offset >= 0));
+}
+
+function isHistory(value: unknown): value is HabitHistoryRead {
+  return typeof value === 'object' && value !== null
+    && 'completed_dates' in value && Array.isArray(value.completed_dates)
+    && value.completed_dates.every((day: unknown) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day));
+}
+
+function expectStatus(response: Response, status: number) {
+  if (response.status !== status) {
+    throw new Error(`Habits API returned HTTP ${response.status}`);
+  }
+}
+
+export async function listHabits(
+  { date, offset }: ListHabitsApiHabitsGetData['query'], signal?: AbortSignal,
+): Promise<HabitListRead> {
+  const params = new URLSearchParams({ date });
+  if (offset !== undefined) {
+    params.set('offset', String(offset));
+  }
+  const response = await apiRequest(`${habitsPath}?${params}`, { signal });
+  expectStatus(response, 200);
+  const body: unknown = await response.json();
+  if (!isHabitList(body) || body.date !== date) {
+    throw new Error('Unexpected habits list response');
+  }
+  return body;
+}
+
+export async function createHabit(habit: CreateHabitApiHabitsPostData['body']): Promise<HabitRead> {
+  const response = await apiRequest(habitsPath, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(habit),
+  });
+  expectStatus(response, 201);
+  const body: unknown = await response.json();
+  if (!isHabit(body)) {
+    throw new Error('Unexpected new habit response');
+  }
+  return body;
+}
+
+export async function setHabitCompletion(
+  { habit_id, date }: MarkHabitDayApiHabitsHabitIdCompletionsDatePutData['path'], completed: boolean,
+): Promise<void> {
+  const response = await apiRequest(`${completionsPath(habit_id)}/${encodeURIComponent(date)}`, {
+    method: completed ? 'PUT' : 'DELETE',
+  });
+  expectStatus(response, 204);
+}
+
+type HistoryData = HabitHistoryApiHabitsHabitIdCompletionsGetData;
+
+export async function loadHabitHistory(
+  { habit_id }: HistoryData['path'], { from_date, to_date }: HistoryData['query'], signal: AbortSignal,
+): Promise<HabitHistoryRead> {
+  const params = new URLSearchParams({ from_date, to_date });
+  const response = await apiRequest(`${completionsPath(habit_id)}?${params}`, { signal });
+  expectStatus(response, 200);
+  const body: unknown = await response.json();
+  if (!isHistory(body) || body.completed_dates.some((day) => day < from_date || day > to_date)) {
+    throw new Error('Unexpected habit history response');
+  }
+  return body;
+}

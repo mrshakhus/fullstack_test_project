@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ProfilePage } from './pages/profile/ProfilePage';
+import { DashboardPage } from './pages/dashboard/DashboardPage';
 
 const root = document.getElementById('root');
 
@@ -10,6 +10,6 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <ProfilePage />
+    <DashboardPage />
   </StrictMode>,
 );

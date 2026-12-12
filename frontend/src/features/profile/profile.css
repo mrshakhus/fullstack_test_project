@@ -1,41 +1,3 @@
-:root {
-  font-family: system-ui, sans-serif;
-  line-height: 1.5;
-  color: #172f29;
-  background: #edf4ef;
-  color-scheme: light;
-}
-
-body {
-  margin: 0;
-}
-
-.profile-page {
-  max-inline-size: 58rem;
-  padding: clamp(1.25rem, 5vw, 4rem);
-  margin-inline: auto;
-}
-
-.profile-header {
-  margin-block-end: 1.5rem;
-}
-
-.profile-header p {
-  margin: 0;
-}
-
-.profile-brand {
-  color: #236449;
-  font-weight: 750;
-  letter-spacing: 0.06em;
-}
-
-.profile-header h1 {
-  margin: 0.25rem 0 0.5rem;
-  font-size: clamp(1.8rem, 5vw, 3rem);
-  line-height: 1.15;
-}
-
 .profile-layout {
   display: grid;
   gap: 1rem;
@@ -51,10 +13,10 @@ body {
 
 .profile-card {
   margin: 0;
-  padding: clamp(1rem, 4vw, 1.75rem);
+  padding: clamp(0.75rem, 3vw, 1.25rem);
   border: 1px solid #c8d9cf;
   border-radius: 1rem;
-  background: #fff;
+  background: #f7faf8;
 }
 
 .profile-fields,
@@ -145,11 +107,6 @@ body {
 .profile-fields:disabled,
 .profile-button:disabled {
   opacity: 0.7;
-}
-
-.profile-page :focus-visible {
-  outline: 3px solid #095ca1;
-  outline-offset: 3px;
 }
 
 .profile-feedback:not(:empty),

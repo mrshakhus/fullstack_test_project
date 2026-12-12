@@ -134,7 +134,7 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileRead | null })
 
       {savedProfile !== null && (
         <section className="profile-card profile-summary" aria-labelledby="profile-summary-title">
-          <h2 className="profile-section-title" id="profile-summary-title">По дате рождения</h2>
+          <h3 className="profile-section-title" id="profile-summary-title">По дате рождения</h3>
           <p className="profile-note">По последней сохранённой дате.</p>
           <dl>
             <div><dt>Возраст (полных лет)</dt><dd>{savedProfile.age}</dd></div>
@@ -146,7 +146,7 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileRead | null })
   );
 }
 
-export function ProfilePage() {
+export function ProfileTile() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
 
@@ -161,7 +161,7 @@ export function ProfilePage() {
       (error: unknown) => {
         if (active) {
           const message = error instanceof ProfileApiError && error.status === 401
-            ? 'Не удалось открыть гостевую сессию. Проверьте, что браузер разрешает cookie для DaySpace.'
+            ? 'Гостевая сессия недоступна. Проверьте, что браузер разрешает cookie для DaySpace, и обновите страницу.'
             : 'Не удалось загрузить профиль. Попробуйте ещё раз.';
           setLoadState({ kind: 'error', message });
         }
@@ -171,12 +171,9 @@ export function ProfilePage() {
   }, [loadAttempt]);
 
   return (
-    <main className="profile-page">
-      <header className="profile-header">
-        <p className="profile-brand">DaySpace</p>
-        <h1>Гостевой профиль</h1>
-        <p>Укажите дату рождения и выберите темы, которые вам интересны.</p>
-      </header>
+    <section className="dashboard-tile dashboard-profile" aria-labelledby="profile-title">
+      <h2 id="profile-title">Гостевой профиль</h2>
+      <p className="dashboard-note">Профиль необязателен. Укажите дату рождения и выберите интересные вам темы.</p>
 
       {loadState.kind === 'loading' && <p className="profile-card" role="status">Загружаем профиль…</p>}
       {loadState.kind === 'error' && (
@@ -191,6 +188,6 @@ export function ProfilePage() {
         </div>
       )}
       {loadState.kind === 'ready' && <ProfileForm initialProfile={loadState.profile} />}
-    </main>
+    </section>
   );
 }

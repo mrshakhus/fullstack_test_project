@@ -16,6 +16,8 @@ test('после ошибки сохранения черновик остаёт
       await route.fulfill({ status: 204 });
     } else if (call === 'GET /api/profile') {
       await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
+    } else if (call === 'GET /api/habits') {
+      await route.fulfill({ json: { date: new URL(request.url()).searchParams.get('date'), items: [], next_offset: null } });
     } else if (call === 'PUT /api/profile') {
       saveBodies.push(request.postDataJSON());
       if (saveBodies.length === 1) {
@@ -37,22 +39,26 @@ test('после ошибки сохранения черновик остаёт
   await expect(birthDate).toHaveValue('');
   await expect(science).not.toBeChecked();
   await expect(summary).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Привычки' }).getByText('Пока нет привычек.', { exact: false })).toBeVisible();
 
   await birthDate.fill(draft.birth_date);
   await science.check();
   await save.click();
 
-  await expect(page.getByRole('alert')).toContainText('Не удалось сохранить профиль');
+  const profile = page.getByRole('region', { name: 'Гостевой профиль' });
+  await expect(profile.getByRole('alert')).toContainText('Не удалось сохранить профиль');
   await expect(birthDate).toHaveValue(draft.birth_date);
   await expect(science).toBeChecked();
 
   await save.click();
 
-  await expect(page.getByRole('status')).toHaveText('Профиль сохранён.');
-  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(profile.getByRole('status')).toHaveText('Профиль сохранён.');
+  await expect(profile.getByRole('alert')).toHaveCount(0);
   await expect(summary.getByText('26', { exact: true })).toBeVisible();
   await expect(summary.getByText('Телец', { exact: true })).toBeVisible();
-  expect(calls).toEqual([
+  expect(calls[0]).toBe('POST /api/guest-session');
+  expect(calls.filter((call) => call === 'GET /api/habits')).toEqual(['GET /api/habits']);
+  expect(calls.filter((call) => call !== 'GET /api/habits')).toEqual([
     'POST /api/guest-session',
     'GET /api/profile',
     'PUT /api/profile',
