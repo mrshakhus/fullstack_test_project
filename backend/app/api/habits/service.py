@@ -13,6 +13,11 @@ from app.db.transactions import transactional
 class HabitNotFoundError(LookupError):
     """Привычки нет или она принадлежит другому гостю."""
 
+    public_message = "Привычка не найдена"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
 
 class HabitService:
     def __init__(self, session: AsyncSession) -> None:
@@ -55,7 +60,7 @@ class HabitService:
             select(Habit.id).where(Habit.id == habit_id, Habit.guest_id == guest_id)
         )
         if owned_id is None:
-            raise HabitNotFoundError
+            raise HabitNotFoundError()
 
     @transactional
     async def mark_day(self, guest_id: UUID, habit_id: UUID, day: date, *, commit: bool) -> None:

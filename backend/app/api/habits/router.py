@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guest_session.dependencies import require_guest_id, require_same_origin
@@ -24,7 +24,7 @@ router = APIRouter(
     responses={401: GUEST_SESSION_REQUIRED},
 )
 
-_HABIT_NOT_FOUND = {"description": "Привычка не найдена"}
+_HABIT_NOT_FOUND = {"description": HabitNotFoundError.public_message}
 
 
 @router.post(
@@ -67,7 +67,7 @@ async def mark_habit_day(
     try:
         await HabitService(session).mark_day(guest_id, habit_id, date, commit=True)
     except HabitNotFoundError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Привычка не найдена") from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @router.delete(
@@ -85,7 +85,7 @@ async def unmark_habit_day(
     try:
         await HabitService(session).unmark_day(guest_id, habit_id, date, commit=True)
     except HabitNotFoundError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Привычка не найдена") from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @router.get("/{habit_id}/completions", responses={404: _HABIT_NOT_FOUND})
@@ -100,4 +100,4 @@ async def habit_history(
             guest_id, habit_id, query.from_date, query.to_date
         )
     except HabitNotFoundError as error:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Привычка не найдена") from error
+        raise HTTPException(status_code=404, detail=str(error)) from error
