@@ -149,11 +149,11 @@ function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompl
                   onChange={() => void toggle(habit)} />
                 <span>{habit.name}</span>
               </label>
-              <button type="button" className="dashboard-button" aria-label={`История: ${habit.name}`}
+              <button type="button" className="dashboard-button habit-history-toggle" aria-label={`История: ${habit.name}`}
                 aria-expanded={historyId === habit.id}
                 aria-controls={historyId === habit.id ? 'habit-history' : undefined}
                 onClick={(event) => onToggleHistory(habit, event.currentTarget)}>
-                История
+                История <span aria-hidden="true">{historyId === habit.id ? '▴' : '▾'}</span>
               </button>
             </div>
             {savingHabit === habit.id && <p className="dashboard-note" role="status">Сохраняем отметку…</p>}

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { HabitListRead, HabitRead } from '../../src/shared/api/generated/types.gen';
 
 const habit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0e', name: 'Читать десять минут' };
+const anotherHabit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0f', name: 'Разминка' };
 const completions = `/api/habits/${habit.id}/completions`;
 const today = '2026-03-01';
 const previous = '2026-02-28';
@@ -37,7 +38,13 @@ for (const width of [320, 1280]) {
       } else if (call === 'GET /api/habits') {
         const date = searchParams.get('date');
         expect([today, previous]).toContain(date);
-        await route.fulfill({ json: { date, items: [{ ...habit, completed: completedDates.has(date ?? '') }], next_offset: null } });
+        const items = [{ ...habit, completed: completedDates.has(date ?? '') }, { ...anotherHabit, completed: false }];
+        await route.fulfill({ json: { date, items, next_offset: null } });
+      } else if (call === `GET ${completions}` || call === `GET /api/habits/${anotherHabit.id}/completions`) {
+        const to = searchParams.get('to_date') ?? '';
+        expect([today, previous]).toContain(to);
+        const dates = call === `GET ${completions}` && completedDates.has(to) ? [to] : [];
+        await route.fulfill({ json: { completed_dates: dates } });
       } else if (call === `PUT ${completions}/${previous}`) {
         mutations.push(call);
         expect(request.postData()).toBeNull();
@@ -133,6 +140,28 @@ for (const width of [320, 1280]) {
     await expect(checkbox).toBeChecked();
     expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`]);
     expect(calls.filter((call) => call === 'POST /api/guest-session')).toHaveLength(1);
+
+    const firstHistory = habits.getByRole('button', { name: `История: ${habit.name}` });
+    const secondHistory = habits.getByRole('button', { name: `История: ${anotherHabit.name}` });
+    await page.mouse.move(0, 0);
+    await expect(firstHistory).toHaveText('История ▾');
+    await firstHistory.press('Enter');
+    await expect(firstHistory).toHaveText('История ▴');
+    await expect(firstHistory).toHaveCSS('background-color', 'rgb(28, 96, 69)');
+    await expect(secondHistory).toHaveText('История ▾');
+
+    await secondHistory.press('Enter');
+    await expect(secondHistory).toHaveText('История ▴');
+    await expect(firstHistory).toHaveText('История ▾');
+    await expect(firstHistory).toHaveCSS('background-color', 'rgb(242, 247, 243)');
+
+    await previousDay.press('Enter');
+    await expect(day).toHaveValue(previous);
+    await expect(secondHistory).toHaveCSS('background-color', 'rgb(28, 96, 69)');
+    await habits.getByRole('button', { name: 'Закрыть историю' }).press('Enter');
+    await expect(secondHistory).toHaveText('История ▾');
+    await expect(secondHistory).toHaveCSS('background-color', 'rgb(242, 247, 243)');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
 
