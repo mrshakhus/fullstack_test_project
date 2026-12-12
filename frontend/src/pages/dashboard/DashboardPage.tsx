@@ -43,6 +43,8 @@ export function DashboardPage() {
       )}
 
       <div className="dashboard-grid">
+        {session === 'ready' && <ProfileTile />}
+
         <section className="dashboard-tile" aria-labelledby="calendar-title">
           <h2 id="calendar-title">Календарь</h2>
           <p className="dashboard-note">Выберите день для отметок привычек.</p>
@@ -61,12 +63,7 @@ export function DashboardPage() {
           </div>
         </section>
 
-        {session === 'ready' && (
-          <>
-            <HabitsTile selectedDate={selectedDate} />
-            <ProfileTile />
-          </>
-        )}
+        {session === 'ready' && <HabitsTile selectedDate={selectedDate} />}
       </div>
     </main>
   );

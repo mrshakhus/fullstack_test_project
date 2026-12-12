@@ -67,19 +67,26 @@ for (const width of [320, 1280]) {
 
     const calendar = page.getByRole('region', { name: 'Календарь' });
     const habits = page.getByRole('region', { name: 'Привычки' });
+    const profile = page.getByRole('region', { name: 'Гостевой профиль' });
     const checkbox = habits.getByRole('checkbox', { name: habit.name });
-    await expect(page.getByLabel('Дата рождения')).toHaveValue('');
+    await expect(profile.getByLabel('Дата рождения')).toHaveValue('');
     await expect(checkbox).toBeChecked();
+    const profileBox = await profile.boundingBox();
     const calendarBox = await calendar.boundingBox();
     const habitsBox = await habits.boundingBox();
+    expect(profileBox).not.toBeNull();
     expect(calendarBox).not.toBeNull();
     expect(habitsBox).not.toBeNull();
-    if (calendarBox && habitsBox) {
+    if (profileBox && calendarBox && habitsBox) {
+      expect(calendarBox.y).toBeGreaterThan(profileBox.y + profileBox.height);
+      expect(habitsBox.y).toBeGreaterThan(profileBox.y + profileBox.height);
       if (width === 320) expect(habitsBox.y).toBeGreaterThan(calendarBox.y + calendarBox.height);
       else expect(habitsBox.x).toBeGreaterThan(calendarBox.x + calendarBox.width);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
+    await profile.getByRole('button', { name: 'Сохранить профиль' }).press('Tab');
+    await expect(day).toBeFocused();
     const previousDay = calendar.getByRole('button', { name: 'Предыдущий день' });
     await previousDay.focus();
     await page.keyboard.press('Enter');
