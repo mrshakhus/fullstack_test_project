@@ -300,7 +300,9 @@ async def test_news_reports_a_timeout_without_discarding_the_working_feed(
     assert [item["topics"] for item in result.json()["items"]] == [["health"]]
 
 
-async def test_news_stops_reading_when_a_stream_exceeds_the_size_limit(get_news: GetNews) -> None:
+async def test_news_stops_reading_when_a_stream_exceeds_the_size_limit(
+    get_news: GetNews, caplog: pytest.LogCaptureFixture
+) -> None:
     class OversizedFeed(httpx.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
             yield b"<rss><channel>" + b" " * (256 * 1024)
@@ -316,6 +318,24 @@ async def test_news_stops_reading_when_a_stream_exceeds_the_size_limit(get_news:
 
     assert result.status_code == 200
     assert result.json() == {"items": [], "feeds": _feed_statuses(science="unavailable")}
+    assert caplog.messages == [
+        "News feed unavailable: feed=sciencedaily-science reason=Feed size limit exceeded"
+    ]
+
+
+async def test_news_does_not_log_raw_transport_errors(
+    get_news: GetNews, caplog: pytest.LogCaptureFixture
+) -> None:
+    def upstream(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == _SCIENCE:
+            raise httpx.ReadError("Raw upstream diagnostic", request=request)
+        return httpx.Response(200, content=_rss())
+
+    result = await get_news(upstream)
+
+    assert result.status_code == 200
+    assert result.json() == {"items": [], "feeds": _feed_statuses(science="unavailable")}
+    assert caplog.messages == ["News feed unavailable: feed=sciencedaily-science reason=ReadError"]
 
 
 async def test_news_reports_503_if_all_feeds_fail(get_news: GetNews) -> None:
@@ -337,7 +357,9 @@ async def test_news_documents_the_same_response_schema_for_200_and_503() -> None
     operation = schema["paths"]["/api/news"]["get"]
     assert "parameters" not in operation
     assert set(operation["responses"]) == {"200", "503"}
+    assert operation["responses"]["503"]["description"] == "Ни одна новостная лента недоступна"
     for status in ("200", "503"):
         assert operation["responses"][status]["content"]["application/json"]["schema"] == {
             "$ref": "#/components/schemas/NewsRead"
         }
+    assert schema["components"]["schemas"]["FeedStatus"]["enum"] == ["ok", "unavailable"]

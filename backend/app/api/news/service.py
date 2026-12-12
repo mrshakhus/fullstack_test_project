@@ -9,18 +9,18 @@ from xml.parsers.expat import ExpatError, ParserCreate
 import httpx
 
 from app.api.news.feeds import FEEDS, FeedConfig
-from app.api.news.schemas import NewsFeed, NewsItem, NewsRead
+from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRead
 
 FEED_TIMEOUT_SECONDS = 5.0
 _MAX_FEED_BYTES = 512 * 1024
 _MAX_NEWS_ITEMS = 20
 _ITEM_PATH = ["rss", "channel", "item"]
 _ITEM_FIELDS = frozenset({"title", "link", "pubDate"})
-_logger = logging.getLogger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class _InvalidFeed(Exception):
-    pass
+    """Ошибка обработки ленты с фиксированным сообщением, безопасным для логирования."""
 
 
 async def load_news(client: httpx.AsyncClient) -> NewsRead:
@@ -44,7 +44,7 @@ async def load_news(client: httpx.AsyncClient) -> NewsRead:
                 id=feed.id,
                 source=feed.source,
                 topic=feed.topic,
-                status="ok" if result is not None else "unavailable",
+                status=FeedStatus.OK if result is not None else FeedStatus.UNAVAILABLE,
             )
             for feed, result in zip(FEEDS, results, strict=True)
         ],
@@ -68,7 +68,8 @@ async def _load_feed(client: httpx.AsyncClient, feed: FeedConfig) -> list[NewsIt
                 body.extend(chunk)
         return _parse_feed(body, feed)
     except (httpx.HTTPError, TimeoutError, _InvalidFeed) as error:
-        _logger.warning("News feed unavailable: feed=%s error=%s", feed.id, type(error).__name__)
+        reason = str(error) if isinstance(error, _InvalidFeed) else type(error).__name__
+        logger.warning("News feed unavailable: feed=%s reason=%s", feed.id, reason)
         return None
 
 
