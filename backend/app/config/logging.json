@@ -6,10 +6,31 @@
       "format": "%(asctime)s %(levelname)s %(name)s: %(message)s"
     }
   },
+  "filters": {
+    "safe_access": {
+      "()": "app.config.access_log.SafeAccessLogFilter",
+      "paths": [
+        "/api/guest-session",
+        "/api/habits",
+        "/api/news",
+        "/api/profile",
+        "/docs",
+        "/docs/oauth2-redirect",
+        "/openapi.json",
+        "/redoc"
+      ]
+    }
+  },
   "handlers": {
     "stderr": {
       "class": "logging.StreamHandler",
       "formatter": "standard",
+      "stream": "ext://sys.stderr"
+    },
+    "access": {
+      "class": "logging.StreamHandler",
+      "formatter": "standard",
+      "filters": ["safe_access"],
       "stream": "ext://sys.stderr"
     }
   },
@@ -25,7 +46,8 @@
       "propagate": false
     },
     "uvicorn.access": {
-      "handlers": [],
+      "handlers": ["access"],
+      "level": "INFO",
       "propagate": false
     }
   }

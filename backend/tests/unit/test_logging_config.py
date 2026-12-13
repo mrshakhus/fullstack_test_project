@@ -24,13 +24,24 @@ def probe(app, *, log_config, access_log, **_):
     news_logger.warning("News warning probe")
     logging.getLogger("app.api.profile.service").info("Profile info probe")
     logging.getLogger("uvicorn.error").error("Uvicorn error probe")
-    logging.getLogger("uvicorn.access").info(
-        '%s - "%s %s HTTP/%s" %d', "client-probe", "GET", "/probe?value=access-probe", "1.1", 200
+    access_logger = logging.getLogger("uvicorn.access")
+    access_logger.info(
+        '%s - "%s %s HTTP/%s" %d', "192.0.2.123:1234", "GET", "/api/news?q=query-probe", "1.1", 200
     )
+    access_logger.info(
+        '%s - "%s %s HTTP/%s" %d', "2001:db8:abcd:9876::1234:4321", "DELETE",
+        "/api/habits/private-id-probe/completions/2026-03-01", "1.1", 204,
+    )
+    access_logger.info(
+        '%s - "%s %s HTTP/%s" %d', "invalid-host-probe:1234", "CUSTOM-PROBE",
+        "/unknown-path-probe", "1.1", 404,
+    )
+    access_logger.info("Unexpected access record with raw content")
 
 
 with patch("uvicorn.main.run", probe):
-    main(args=sys.argv[1:], standalone_mode=False)
+    sys.path.insert(0, sys.argv[1])
+    main(args=sys.argv[2:], standalone_mode=False)
 """
 
 
@@ -47,7 +58,7 @@ def test_backend_logging_sends_module_messages_to_stderr_without_duplicates(tmp_
         uvicorn_command[path_index] = str(_BACKEND / uvicorn_command[path_index])
 
     result = subprocess.run(
-        [sys.executable, "-I", "-B", "-c", _LOGGING_PROBE, *uvicorn_command[1:]],
+        [sys.executable, "-I", "-B", "-c", _LOGGING_PROBE, str(_BACKEND), *uvicorn_command[1:]],
         cwd=tmp_path,
         capture_output=True,
         text=True,
@@ -62,6 +73,10 @@ def test_backend_logging_sends_module_messages_to_stderr_without_duplicates(tmp_
         "WARNING app.api.news.service: News warning probe",
         "INFO app.api.profile.service: Profile info probe",
         "ERROR uvicorn.error: Uvicorn error probe",
+        "INFO uvicorn.access: client_ip=192.0.2.0/24 method=GET path=/api/news status=200",
+        "INFO uvicorn.access: client_ip=2001:db8:abcd::/48 "
+        "method=DELETE path=<redacted> status=204",
+        "INFO uvicorn.access: client_ip=- method=OTHER path=<redacted> status=404",
     ]
     assert len(lines) == len(expected_messages), result.stderr
     timestamp = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} "
