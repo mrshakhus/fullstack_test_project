@@ -18,6 +18,21 @@ Backend на Python 3.12: FastAPI, PostgreSQL 16, SQLAlchemy и Alembic.
    `POST /api/guest-session`, затем `GET` или `PUT /api/profile` в том же браузере.
    [Контракт и ограничения гостевой сессии](docs/areas/backend.md#профиль-пользователя-план-реализации).
 
+### Логи backend
+
+Приложение и Uvicorn выводят диагностику от `INFO` в `stderr`. В Compose смотрите её командой
+`docker compose logs -f api` из `backend/`, когда сервис уже запущен. Файл `logs.log` не создаётся,
+штатный лог запросов Uvicorn отключён.
+
+Для запуска без Docker из `backend/`, с уже установленными зависимостями и настроенной локальной БД:
+
+```bash
+uv run --no-sync uvicorn app.main:app --log-config app/config/logging.json --no-access-log
+```
+
+При успешном запуске логи видны в терминале, а `/docs` доступен на `http://127.0.0.1:8000/docs`.
+Для изменения уровня отдельного модуля см. [настройку логирования](docs/areas/backend.md#логирование).
+
 ## Запуск frontend
 
 **В Docker:** после настройки backend по шагам выше выполните `docker compose up --build`
