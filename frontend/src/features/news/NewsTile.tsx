@@ -75,13 +75,19 @@ export function NewsTile() {
       {items.length > 0 && (
         <ol className="news-list" role="list" aria-label="Статьи">
           {items.map((item) => (
-            <li key={item.url}>
-              <a className="news-headline" href={item.url} lang="en">{item.title}</a>
+            <li className="news-card" key={item.url}>
+              {item.topics.length > 0 && (
+                <p className="news-topics">
+                  {item.topics.map((topic) => <span key={topic}>{topicLabels[topic]}</span>)}
+                </p>
+              )}
+              <h3 className="news-title">
+                <a className="news-headline" href={item.url} lang="en">{item.title}</a>
+              </h3>
               <p className="news-meta">
                 <span>{item.source}</span>
                 {' · '}
                 <time dateTime={item.published_at}>{dateFormatter.format(new Date(item.published_at))}</time>
-                {item.topics.length > 0 && ` · ${item.topics.map((topic) => topicLabels[topic]).join(', ')}`}
               </p>
             </li>
           ))}

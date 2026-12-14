@@ -16,6 +16,19 @@ const second: NewsItem = {
   published_at: '2026-03-01T22:00:00Z',
   topics: ['technology'],
 };
+const layoutItems: NewsItem[] = [first, second, {
+  title: 'What a new study found about urban trees',
+  url: 'https://www.sciencedaily.com/releases/2026/03/third.htm',
+  source: 'Science Daily',
+  published_at: '2026-03-01T20:00:00Z',
+  topics: ['science'],
+}, {
+  title: 'A new look at daily movement and sleep',
+  url: 'https://www.sciencedaily.com/releases/2026/03/fourth.htm',
+  source: 'Science Daily',
+  published_at: '2026-03-01T16:00:00Z',
+  topics: ['health'],
+}];
 const partialFeeds: NewsRead['feeds'] = emptyNews.feeds.map((feed) => (
   feed.topic === 'technology' ? { ...feed, status: 'unavailable' } : feed
 ));
@@ -60,11 +73,11 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
 
 test.use({ timezoneId: 'America/Los_Angeles' });
 
-for (const width of [320, 1280]) {
-  test(`ссылки, метаданные и клавиатура, экран ${width}px`, async ({ page }) => {
+for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
+  test(`карточки, ссылки и клавиатура: ${columns} колонок на ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const requests = await stubApi(page, (route) => route.fulfill({ json: {
-      ...emptyNews, items: [first, second],
+      ...emptyNews, items: layoutItems,
     } satisfies NewsRead }));
     await page.route(first.url, (route) => route.fulfill({ body: 'Article' }));
     await page.clock.setFixedTime(new Date('2026-03-02T00:30:00Z'));
@@ -73,11 +86,18 @@ for (const width of [320, 1280]) {
     const tile = page.getByRole('region', { name: 'Новости' });
     const stories = tile.getByRole('list', { name: 'Статьи' });
     const links = stories.getByRole('link');
-    await expect(links).toHaveText([first.title, second.title]);
-    await expect(links.nth(0)).toHaveAttribute('href', first.url);
-    await expect(links.nth(1)).toHaveAttribute('href', second.url);
-    await expect(stories.getByRole('listitem').nth(0)).toContainText('Science Daily · 1 марта 2026 г. · Наука, Здоровье');
-    await expect(stories.getByRole('listitem').nth(1)).toContainText('NASA · 1 марта 2026 г. · Технологии');
+    const cards = stories.getByRole('listitem');
+    const titles = layoutItems.map((item) => item.title);
+    await expect(links).toHaveText(titles);
+    for (const [index, item] of layoutItems.entries()) {
+      await expect(links.nth(index)).toHaveAttribute('href', item.url);
+    }
+    await expect(cards.nth(0)).toContainText('Science Daily · 1 марта 2026 г.');
+    await expect(cards.nth(0).getByText('Наука', { exact: true })).toBeVisible();
+    await expect(cards.nth(0).getByText('Здоровье', { exact: true })).toBeVisible();
+    await expect(cards.nth(1)).toContainText('NASA · 1 марта 2026 г.');
+    await expect(cards.nth(1).getByText('Технологии', { exact: true })).toBeVisible();
+    await expect(stories.getByRole('img')).toHaveCount(0);
     await expect(stories.getByRole('time').first()).toHaveAttribute('datetime', first.published_at);
     await expect(page.getByLabel('Дата рождения')).toHaveValue('');
 
@@ -95,6 +115,18 @@ for (const width of [320, 1280]) {
     else expect(newsBox.width).toBeGreaterThan(calendarBox.width + habitsBox.width);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
+    const positions = await cards.evaluateAll((elements) => elements.map((element) => {
+      const { x, y } = element.getBoundingClientRect();
+      return { x, y };
+    }));
+    for (const [index, { x, y }] of positions.entries()) {
+      const column = index % columns;
+      expect(x).toBe(positions[column].x);
+      expect(y).toBe(positions[index - column].y);
+      if (column > 0) expect(x).toBeGreaterThan(positions[index - 1].x);
+      else if (index > 0) expect(y).toBeGreaterThan(positions[index - 1].y);
+    }
+
     const habitsAfterDateChange = page.waitForResponse((response) => {
       const { pathname, searchParams } = new URL(response.url());
       return pathname === '/api/habits' && searchParams.get('date') === '2026-02-28';
@@ -102,16 +134,17 @@ for (const width of [320, 1280]) {
     await calendar.getByRole('button', { name: 'Предыдущий день' }).click();
     expect((await habitsAfterDateChange).status()).toBe(200);
     await expect(page.getByLabel('Выбранная дата')).toHaveValue('2026-02-28');
-    await expect(links).toHaveText([first.title, second.title]);
+    await expect(links).toHaveText(titles);
     expect(requests).toEqual(['/api/news']);
 
     await habits.getByRole('button', { name: 'Добавить привычку' }).press('Tab');
     await expect(links.first()).toBeFocused();
     await expect(links.first()).toHaveCSS('outline-style', 'solid');
-    await page.keyboard.press('Tab');
-    await expect(links.nth(1)).toBeFocused();
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Enter');
+    for (let index = 1; index < layoutItems.length; index += 1) {
+      await page.keyboard.press('Tab');
+      await expect(links.nth(index)).toBeFocused();
+    }
+    await links.first().press('Enter');
     await expect(page).toHaveURL(first.url);
   });
 }
