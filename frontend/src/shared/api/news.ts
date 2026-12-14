@@ -1,0 +1,76 @@
+import type {
+  ListNewsApiNewsGetData,
+  NewsFeed,
+  NewsItem,
+  NewsRead,
+  NewsTopic,
+} from './generated/types.gen';
+import { apiRequest } from './request';
+
+const path: ListNewsApiNewsGetData['url'] = '/api/news';
+const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+export type NewsResult =
+  | { status: 'ready'; news: NewsRead }
+  | { status: 'error'; feeds: NewsFeed[] };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isTopic(value: unknown): value is NewsTopic {
+  return value === 'science' || value === 'health' || value === 'technology';
+}
+
+function isPublishedAt(value: unknown): value is string {
+  if (typeof value !== 'string' || !timestamp.test(value) || !Number.isFinite(Date.parse(value))) {
+    return false;
+  }
+  // Date.parse может перенести несуществующий день, например 30 февраля, на следующий месяц.
+  const day = value.slice(0, 10);
+  return new Date(day).toISOString().startsWith(day);
+}
+
+function isArticleUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https:\/\//i.test(value)) return false;
+  const url = URL.parse(value);
+  return url !== null && url.protocol === 'https:' && !url.username && !url.password;
+}
+
+function isNewsItem(value: unknown): value is NewsItem {
+  return isRecord(value) && isText(value.title) && isText(value.source)
+    && isArticleUrl(value.url) && isPublishedAt(value.published_at)
+    && Array.isArray(value.topics) && value.topics.every(isTopic);
+}
+
+function isNewsFeed(value: unknown): value is NewsFeed {
+  return isRecord(value) && isText(value.id) && isText(value.source) && isTopic(value.topic)
+    && (value.status === 'ok' || value.status === 'unavailable');
+}
+
+function isNewsRead(value: unknown): value is NewsRead {
+  return isRecord(value) && Array.isArray(value.items) && value.items.length <= 20
+    && value.items.every(isNewsItem) && Array.isArray(value.feeds) && value.feeds.length > 0
+    && value.feeds.every(isNewsFeed);
+}
+
+export async function getNews(signal: AbortSignal): Promise<NewsResult> {
+  const response = await apiRequest(path, { signal });
+  if (response.status !== 200 && response.status !== 503) {
+    throw new Error(`News API returned HTTP ${response.status}`);
+  }
+
+  const news: unknown = await response.json();
+  if (isNewsRead(news)) {
+    const hasAvailableFeed = news.feeds.some((feed) => feed.status === 'ok');
+    if (response.status === 200 && hasAvailableFeed) return { status: 'ready', news };
+    if (response.status === 503 && !hasAvailableFeed && news.items.length === 0) {
+      return { status: 'error', feeds: news.feeds };
+    }
+  }
+  throw new Error('Invalid news API response');
+}

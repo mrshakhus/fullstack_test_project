@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { HabitsTile } from '../../features/habits/HabitsTile';
+import { NewsTile } from '../../features/news/NewsTile';
 import { ProfileTile } from '../../features/profile/ProfileTile';
 import { openGuestSession } from '../../shared/api/guest-session';
 import { firstDay, lastDay, localToday, shiftDay } from '../../shared/lib/calendar-date';
@@ -64,6 +65,7 @@ export function DashboardPage() {
         </section>
 
         {session === 'ready' && <HabitsTile selectedDate={selectedDate} />}
+        <NewsTile />
       </div>
     </main>
   );

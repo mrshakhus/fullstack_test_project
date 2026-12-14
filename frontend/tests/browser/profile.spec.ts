@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { ProfileRead, ProfileWrite } from '../../src/shared/api/generated/types.gen';
+import { emptyNews } from './news-fixtures';
 
 test('после ошибки сохранения черновик остаётся и его можно отправить повторно', async ({ page }) => {
   const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['science'] };
@@ -14,6 +15,8 @@ test('после ошибки сохранения черновик остаёт
 
     if (call === 'POST /api/guest-session') {
       await route.fulfill({ status: 204 });
+    } else if (call === 'GET /api/news') {
+      await route.fulfill({ json: emptyNews });
     } else if (call === 'GET /api/profile') {
       await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
     } else if (call === 'GET /api/habits') {
@@ -56,9 +59,9 @@ test('после ошибки сохранения черновик остаёт
   await expect(profile.getByRole('alert')).toHaveCount(0);
   await expect(summary.getByText('26', { exact: true })).toBeVisible();
   await expect(summary.getByText('Телец', { exact: true })).toBeVisible();
-  expect(calls[0]).toBe('POST /api/guest-session');
+  expect(calls.filter((call) => call === 'GET /api/news')).toEqual(['GET /api/news']);
   expect(calls.filter((call) => call === 'GET /api/habits')).toEqual(['GET /api/habits']);
-  expect(calls.filter((call) => call !== 'GET /api/habits')).toEqual([
+  expect(calls.filter((call) => call !== 'GET /api/habits' && call !== 'GET /api/news')).toEqual([
     'POST /api/guest-session',
     'GET /api/profile',
     'PUT /api/profile',

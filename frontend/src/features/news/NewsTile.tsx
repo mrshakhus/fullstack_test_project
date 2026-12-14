@@ -1,0 +1,92 @@
+import { useEffect, useRef, useState } from 'react';
+import type { NewsFeed, NewsTopic } from '../../shared/api/generated/types.gen';
+import { getNews, type NewsResult } from '../../shared/api/news';
+import './news.css';
+
+const topicLabels: Record<NewsTopic, string> = {
+  science: 'Наука',
+  health: 'Здоровье',
+  technology: 'Технологии',
+};
+const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' });
+
+type NewsState = { status: 'loading' } | NewsResult;
+
+function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
+  return (
+    <div className="news-warning">
+      <p>Недоступные ленты:</p>
+      <ul>
+        {feeds.map((feed) => <li key={feed.id}>{feed.source} — {topicLabels[feed.topic]}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+export function NewsTile() {
+  const [state, setState] = useState<NewsState>({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    // StrictMode сразу очищает пробный эффект: не запускаем лишний запрос к RSS.
+    queueMicrotask(() => {
+      if (signal.aborted) return;
+      void getNews(signal).then(
+        (result) => { if (!signal.aborted) setState(result); },
+        () => { if (!signal.aborted) setState({ status: 'error', feeds: [] }); },
+      );
+    });
+    return () => controller.abort();
+  }, [attempt]);
+
+  const items = state.status === 'ready' ? state.news.items : [];
+  const unavailable = state.status === 'ready'
+    ? state.news.feeds.filter((feed) => feed.status === 'unavailable')
+    : state.status === 'error' ? state.feeds : [];
+
+  return (
+    <section className="dashboard-tile dashboard-news" aria-labelledby="news-title">
+      <h2 id="news-title" tabIndex={-1} ref={heading}>Новости</h2>
+      <div role="status">
+        {state.status === 'loading' && <p className="dashboard-note">Загружаем новости…</p>}
+        {state.status === 'ready' && items.length === 0 && (
+          <p className="dashboard-empty">
+            {unavailable.length ? 'В доступных лентах пока нет новостей.' : 'Пока нет новостей.'}
+          </p>
+        )}
+        {state.status === 'ready' && unavailable.length > 0 && <UnavailableFeeds feeds={unavailable} />}
+      </div>
+      {state.status === 'error' && (
+        <>
+          <p role="alert" className="dashboard-error">Не удалось загрузить новости.</p>
+          {unavailable.length > 0 && <UnavailableFeeds feeds={unavailable} />}
+          <button type="button" className="dashboard-button news-retry" onClick={() => {
+            heading.current?.focus();
+            setState({ status: 'loading' });
+            setAttempt((previous) => previous + 1);
+          }}>
+            Повторить
+          </button>
+        </>
+      )}
+      {items.length > 0 && (
+        <ol className="news-list" role="list" aria-label="Статьи">
+          {items.map((item) => (
+            <li key={item.url}>
+              <a className="news-headline" href={item.url} lang="en">{item.title}</a>
+              <p className="news-meta">
+                <span>{item.source}</span>
+                {' · '}
+                <time dateTime={item.published_at}>{dateFormatter.format(new Date(item.published_at))}</time>
+                {item.topics.length > 0 && ` · ${item.topics.map((topic) => topicLabels[topic]).join(', ')}`}
+              </p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

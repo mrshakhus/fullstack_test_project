@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { HabitListRead, HabitRead } from '../../src/shared/api/generated/types.gen';
+import { emptyNews } from './news-fixtures';
 
 const habit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0e', name: 'Читать десять минут' };
 const anotherHabit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0f', name: 'Разминка' };
@@ -33,6 +34,8 @@ for (const width of [320, 1280]) {
       if (call === 'POST /api/guest-session') {
         await session.wait;
         await route.fulfill({ status: 204 });
+      } else if (call === 'GET /api/news') {
+        await route.fulfill({ json: emptyNews });
       } else if (call === 'GET /api/profile') {
         await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
       } else if (call === 'GET /api/habits') {
@@ -68,8 +71,8 @@ for (const width of [320, 1280]) {
     await page.goto('/');
     const day = page.getByLabel('Выбранная дата');
     await expect(day).toHaveValue(today);
-    await expect(page.getByRole('status')).toHaveText('Открываем гостевую сессию…');
-    await expect.poll(() => calls).toEqual(['POST /api/guest-session']);
+    await expect(page.getByRole('status').filter({ hasText: 'Открываем гостевую сессию…' })).toBeVisible();
+    await expect.poll(() => [...calls].sort()).toEqual(['GET /api/news', 'POST /api/guest-session']);
     session.release();
 
     const calendar = page.getByRole('region', { name: 'Календарь' });
@@ -177,6 +180,8 @@ test('создание требует валидного имени и ручн�
     const call = `${request.method()} ${pathname}`;
     if (call === 'POST /api/guest-session') {
       await route.fulfill({ status: 204 });
+    } else if (call === 'GET /api/news') {
+      await route.fulfill({ json: emptyNews });
     } else if (call === 'GET /api/profile') {
       await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
     } else if (call === 'POST /api/habits') {

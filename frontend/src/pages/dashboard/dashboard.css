@@ -52,7 +52,8 @@ body {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   }
 
-  .dashboard-profile {
+  .dashboard-profile,
+  .dashboard-news {
     grid-column: 1 / -1;
   }
 }

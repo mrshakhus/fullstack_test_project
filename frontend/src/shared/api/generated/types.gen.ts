@@ -7,6 +7,11 @@ export type ClientOptions = {
 export type CalendarDate = string;
 
 /**
+ * FeedStatus
+ */
+export type FeedStatus = 'ok' | 'unavailable';
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -92,6 +97,64 @@ export type HabitRead = {
  * Коды интересов пользователя.
  */
 export type InterestCode = 'technology' | 'science' | 'culture' | 'business' | 'sports' | 'health' | 'world';
+
+/**
+ * NewsFeed
+ */
+export type NewsFeed = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Source
+     */
+    source: string;
+    topic: NewsTopic;
+    status: FeedStatus;
+};
+
+/**
+ * NewsItem
+ */
+export type NewsItem = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Published At
+     */
+    published_at: string;
+    /**
+     * Topics
+     */
+    topics: Array<NewsTopic>;
+};
+
+/**
+ * NewsRead
+ */
+export type NewsRead = {
+    /**
+     * Items
+     */
+    items: Array<NewsItem>;
+    /**
+     * Feeds
+     */
+    feeds: Array<NewsFeed>;
+};
+
+export type NewsTopic = 'science' | 'health' | 'technology';
 
 /**
  * ProfileRead
@@ -452,3 +515,28 @@ export type HabitHistoryApiHabitsHabitIdCompletionsGetResponses = {
 };
 
 export type HabitHistoryApiHabitsHabitIdCompletionsGetResponse = HabitHistoryApiHabitsHabitIdCompletionsGetResponses[keyof HabitHistoryApiHabitsHabitIdCompletionsGetResponses];
+
+export type ListNewsApiNewsGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/news';
+};
+
+export type ListNewsApiNewsGetErrors = {
+    /**
+     * Ни одна новостная лента недоступна
+     */
+    503: NewsRead;
+};
+
+export type ListNewsApiNewsGetError = ListNewsApiNewsGetErrors[keyof ListNewsApiNewsGetErrors];
+
+export type ListNewsApiNewsGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: NewsRead;
+};
+
+export type ListNewsApiNewsGetResponse = ListNewsApiNewsGetResponses[keyof ListNewsApiNewsGetResponses];

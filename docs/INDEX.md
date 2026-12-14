@@ -8,6 +8,7 @@
 | Гостевая сессия и профиль | `backend/app/api/guest_session/`, `backend/app/api/profile/`, `backend/app/db/models/profile.py` | [Гостевая сессия и профиль](areas/backend.md#профиль-пользователя-план-реализации) |
 | Календарь и привычки | `backend/app/api/habits/`, `backend/app/db/models/habit.py` | [Контракт привычек](areas/backend.md#календарь-и-привычки) |
 | Новости из RSS | `backend/app/api/news/`, `backend/tests/unit/test_news.py` | [Контракт новостей](areas/backend.md#новости-из-rss) |
+| Плитка «Новости» | `frontend/src/features/news/`, `frontend/src/shared/api/news.ts`, `frontend/tests/browser/news.spec.ts` | [Новости в кабинете](../README.md#новости-из-rss) |
 | Кабинет DaySpace | `frontend/src/pages/dashboard/`, `frontend/src/features/`, `frontend/src/shared/api/` | [Календарь и привычки](../README.md#календарь-и-привычки) |
 | Каркас frontend | `frontend/src/`, `frontend/Dockerfile`, `frontend/vite.config.ts`, `backend/docker-compose.yml` | [Запуск frontend](../README.md#запуск-frontend) |
 | Типы frontend из OpenAPI | `frontend/scripts/generate-api-types.mjs`, `frontend/src/shared/api/generated/` | [Генерация типов API](../frontend/AGENTS.md#генерация-типов-api) |
