@@ -1,43 +1,48 @@
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
 from dataclasses import replace
 from xml.sax.saxutils import escape
 
 import httpx
 import pytest
+import pytest_asyncio
 
 from app.api.news import service
+from app.api.news.schemas import FeedStatus
 from app.main import create_app
 
 _SCIENCE = "https://www.sciencedaily.com/rss/top/science.xml"
 _HEALTH = "https://www.sciencedaily.com/rss/top/health.xml"
 _NASA = "https://www.nasa.gov/technology/feed/"
-_RELEASES = "https://www.sciencedaily.com/releases/"
+_SCIENCEDAILY_RELEASES = "https://www.sciencedaily.com/releases/"
 
 
 def _feed_statuses(
-    *, science: str = "ok", health: str = "ok", nasa: str = "ok"
+    *,
+    science: FeedStatus = FeedStatus.OK,
+    health: FeedStatus = FeedStatus.OK,
+    nasa: FeedStatus = FeedStatus.OK,
 ) -> list[dict[str, str]]:
     return [
         {
             "id": "sciencedaily-science",
             "source": "Science Daily",
             "topic": "science",
-            "status": science,
+            "status": science.value,
         },
         {
             "id": "sciencedaily-health",
             "source": "Science Daily",
             "topic": "health",
-            "status": health,
+            "status": health.value,
         },
-        {"id": "nasa-technology", "source": "NASA", "topic": "technology", "status": nasa},
+        {"id": "nasa-technology", "source": "NASA", "topic": "technology", "status": nasa.value},
     ]
 
 
-def _item(
+def _rss_item_xml(
     title: str = "Sample research",
-    url: str = f"{_RELEASES}sample.htm",
+    url: str = f"{_SCIENCEDAILY_RELEASES}sample.htm",
     published: str = "Sat, 12 Dec 2026 08:10:49 EST",
 ) -> str:
     return (
@@ -46,73 +51,111 @@ def _item(
     )
 
 
-def _rss(*items: str) -> bytes:
-    return ('<rss version="2.0"><channel>' + "".join(items) + "</channel></rss>").encode()
+def _rss_feed_xml(*items_xml: str) -> bytes:
+    return ('<rss version="2.0"><channel>' + "".join(items_xml) + "</channel></rss>").encode()
 
 
-type UpstreamHandler = (
+def _make_rss_response_handler(
+    rss_responses_by_url: dict[str, httpx.Response],
+) -> Callable[[httpx.Request], httpx.Response]:
+    def respond_with_rss(request: httpx.Request) -> httpx.Response:
+        response_template = rss_responses_by_url[str(request.url)]
+        # HTTPX меняет объект ответа, поэтому каждому запросу нужен свой экземпляр.
+        return httpx.Response(
+            response_template.status_code,
+            content=response_template.content,
+            headers=response_template.headers,
+        )
+
+    return respond_with_rss
+
+
+type RssRequestHandler = (
     Callable[[httpx.Request], httpx.Response]
     | Callable[[httpx.Request], Coroutine[None, None, httpx.Response]]
 )
-type GetNews = Callable[[UpstreamHandler], Awaitable[httpx.Response]]
+
+
+type StubRss = Callable[[RssRequestHandler], None]
 
 
 @pytest.fixture
-def get_news(monkeypatch: pytest.MonkeyPatch) -> GetNews:
-    async def get(handler: UpstreamHandler) -> httpx.Response:
-        transport = httpx.MockTransport(handler)
+def stub_rss(monkeypatch: pytest.MonkeyPatch) -> StubRss:
+    rss_transport: httpx.MockTransport | None = None
 
-        async def send(
-            _transport: httpx.AsyncHTTPTransport, request: httpx.Request
-        ) -> httpx.Response:
-            assert request.method == "GET"
-            assert str(request.url) in {_SCIENCE, _HEALTH, _NASA}
-            assert "cookie" not in request.headers
-            assert "authorization" not in request.headers
-            return await transport.handle_async_request(request)
+    async def intercept_rss_request(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        assert rss_transport is not None, "RSS request without a stub"
+        assert request.method == "GET"
+        assert str(request.url) in {_SCIENCE, _HEALTH, _NASA}
+        assert "cookie" not in request.headers
+        assert "authorization" not in request.headers
+        return await rss_transport.handle_async_request(request)
 
-        monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app()), base_url="http://testserver"
-        ) as client:
-            return await client.get("/api/news")
+    def install_rss_handler(rss_handler: RssRequestHandler) -> None:
+        nonlocal rss_transport
+        rss_transport = httpx.MockTransport(rss_handler)
 
-    return get
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", intercept_rss_request)
+    return install_rss_handler
+
+
+@pytest_asyncio.fixture
+async def news_api_client() -> AsyncIterator[httpx.AsyncClient]:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app()), base_url="http://testserver"
+    ) as client:
+        yield client
 
 
 async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
-    get_news: GetNews,
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss
 ) -> None:
-    shared = _item("Research & <example>")
-    newer = _item("Newer story", f"{_RELEASES}new.htm", "Sat, 12 Dec 2026 15:10:49 +0000")
-    nasa = _item(
+    """Проверяет параллельную загрузку и формат ответа с объединённой статьёй.
+
+    Заглушки не отвечают, пока не начнутся все три запроса: последовательная загрузка
+    не пройдёт этот барьер. Одна ссылка есть в двух лентах ScienceDaily; в ответе `200`
+    без кэширования статья должна появиться один раз с обеими рубриками. Проверяем также
+    порядок по свежести, перевод дат в UTC и сохранение спецсимволов в заголовке.
+    """
+    shared = _rss_item_xml("Research & <example>")
+    newer = _rss_item_xml(
+        "Newer story", f"{_SCIENCEDAILY_RELEASES}new.htm", "Sat, 12 Dec 2026 15:10:49 +0000"
+    )
+    nasa = _rss_item_xml(
         "NASA research",
         "https://www.nasa.gov/technology/sample/",
         "Sat, 12 Dec 2026 14:10:49 +0000",
     )
-    bodies = {_SCIENCE: _rss(shared), _HEALTH: _rss(shared, newer), _NASA: _rss(nasa)}
+    rss_xml_by_url = {
+        _SCIENCE: _rss_feed_xml(shared),
+        _HEALTH: _rss_feed_xml(shared, newer),
+        _NASA: _rss_feed_xml(nasa),
+    }
     seen: set[str] = set()
     all_started = asyncio.Event()
 
-    async def upstream(request: httpx.Request) -> httpx.Response:
+    async def rss_handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
         assert url not in seen
         seen.add(url)
         if seen == {_SCIENCE, _HEALTH, _NASA}:
             all_started.set()
         await all_started.wait()
-        return httpx.Response(200, content=bodies[url])
+        return httpx.Response(200, content=rss_xml_by_url[url])
 
+    stub_rss(rss_handler)
     async with asyncio.timeout(2):
-        result = await get_news(upstream)
+        api_response = await news_api_client.get("/api/news")
 
-    assert result.status_code == 200
-    assert result.headers["Cache-Control"] == "no-store"
-    assert result.json() == {
+    assert api_response.status_code == 200
+    assert api_response.headers["Cache-Control"] == "no-store"
+    assert api_response.json() == {
         "items": [
             {
                 "title": "Newer story",
-                "url": f"{_RELEASES}new.htm",
+                "url": f"{_SCIENCEDAILY_RELEASES}new.htm",
                 "source": "Science Daily",
                 "published_at": "2026-12-12T15:10:49Z",
                 "topics": ["health"],
@@ -126,7 +169,7 @@ async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
             },
             {
                 "title": "Research & <example>",
-                "url": f"{_RELEASES}sample.htm",
+                "url": f"{_SCIENCEDAILY_RELEASES}sample.htm",
                 "source": "Science Daily",
                 "published_at": "2026-12-12T13:10:49Z",
                 "topics": ["science", "health"],
@@ -136,108 +179,244 @@ async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
     }
 
 
+@pytest.mark.parametrize("view", [None, "recent"], ids=["default", "explicit-recent"])
 async def test_news_sorts_before_limiting_and_does_not_count_duplicates(
-    get_news: GetNews,
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, view: str | None
 ) -> None:
+    """Обычная выдача содержит 20 самых свежих уникальных статей.
+
+    В двух лентах 22 уникальные статьи, а статьи 17 и 18 встречаются в обеих.
+    Ожидаем порядок от `Story 21` до `Story 2` и при явном `view=recent`, и без параметра.
+    Если применить лимит до сортировки, можно потерять свежие статьи из второй ленты;
+    если до объединения дублей, повторы займут места уникальных статей.
+    """
     items = [
-        _item(
+        _rss_item_xml(
             f"Story {i}",
-            f"{_RELEASES}{i}.htm",
+            f"{_SCIENCEDAILY_RELEASES}{i}.htm",
             f"Sat, 12 Dec 2026 08:{i:02d}:00 +0000",
         )
         for i in range(22)
     ]
-    bodies = {_SCIENCE: _rss(*items[:19]), _HEALTH: _rss(*items[17:]), _NASA: _rss()}
+    rss_responses_by_url = {
+        _SCIENCE: httpx.Response(200, content=_rss_feed_xml(*items[:19])),
+        _HEALTH: httpx.Response(200, content=_rss_feed_xml(*items[17:])),
+        _NASA: httpx.Response(200, content=_rss_feed_xml()),
+    }
 
-    result = await get_news(lambda req: httpx.Response(200, content=bodies[str(req.url)]))
+    rss_handler = _make_rss_response_handler(rss_responses_by_url)
+    stub_rss(rss_handler)
+    api_response = await news_api_client.get(
+        "/api/news", params={"view": view} if view is not None else None
+    )
 
-    assert result.status_code == 200
-    assert [item["title"] for item in result.json()["items"]] == [
+    assert api_response.status_code == 200
+    assert [item["title"] for item in api_response.json()["items"]] == [
         f"Story {i}" for i in range(21, 1, -1)
     ]
+
+
+async def test_news_candidates_keep_older_feeds_and_limit_unique_items_per_feed(
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss
+) -> None:
+    """Режим кандидатов сохраняет до 20 уникальных статей из каждой ленты.
+
+    В каждой ленте есть 21 уникальная статья, причём все статьи NASA старше остальных.
+    Ожидаем 60 кандидатов с NASA, тогда как обычный топ-20 содержит только статьи «Науки».
+    Повтор внутри «Науки» не должен занять место, а старая копия из «Здоровья» за пределами
+    её топ-20 всё равно добавляет свою рубрику к общей статье.
+    """
+
+    def make_feed_items(label: str, url_prefix: str, hour: int) -> list[str]:
+        return [
+            _rss_item_xml(
+                f"{label} {i}",
+                f"{url_prefix}{i}",
+                f"Sat, 12 Dec 2026 {hour:02d}:{i:02d}:00 +0000",
+            )
+            for i in range(21)
+        ]
+
+    science_items = make_feed_items("Science", f"{_SCIENCEDAILY_RELEASES}science-", 10)
+    health_items = make_feed_items("Health", f"{_SCIENCEDAILY_RELEASES}health-", 9)
+    nasa_items = make_feed_items("NASA", "https://www.nasa.gov/technology/", 8)
+    repeated_science_item = science_items[-1]
+    older_health_copy = _rss_item_xml(
+        "Older copy", f"{_SCIENCEDAILY_RELEASES}science-20", "Sat, 12 Dec 2026 07:00:00 +0000"
+    )
+    rss_responses_by_url = {
+        _SCIENCE: httpx.Response(200, content=_rss_feed_xml(repeated_science_item, *science_items)),
+        _HEALTH: httpx.Response(200, content=_rss_feed_xml(older_health_copy, *health_items)),
+        _NASA: httpx.Response(200, content=_rss_feed_xml(*nasa_items)),
+    }
+    respond_with_rss = _make_rss_response_handler(rss_responses_by_url)
+    fetched_urls: list[str] = []
+
+    def rss_handler(request: httpx.Request) -> httpx.Response:
+        fetched_urls.append(str(request.url))
+        return respond_with_rss(request)
+
+    stub_rss(rss_handler)
+    candidates_response = await news_api_client.get("/api/news", params={"view": "candidates"})
+
+    assert candidates_response.status_code == 200
+    assert candidates_response.headers["Cache-Control"] == "no-store"
+    assert sorted(fetched_urls) == sorted(rss_responses_by_url)
+    payload = candidates_response.json()
+    assert payload["feeds"] == _feed_statuses()
+    candidate_items = payload["items"]
+    assert [item["title"] for item in candidate_items] == [
+        f"{label} {i}" for label in ("Science", "Health", "NASA") for i in range(20, 0, -1)
+    ]
+    assert candidate_items[0]["topics"] == ["science", "health"]
+
+    recent_response = await news_api_client.get("/api/news")
+
+    assert recent_response.status_code == 200
+    assert recent_response.json()["items"] == candidate_items[:20]
+
+
+async def test_news_rejects_an_unknown_view_without_fetching_feeds(
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss
+) -> None:
+    """Неизвестный `view` даёт `422` с указанием query-параметра ещё до загрузки RSS."""
+
+    def unexpected_fetch(_: httpx.Request) -> httpx.Response:
+        raise AssertionError("Invalid query triggered a feed fetch")
+
+    stub_rss(unexpected_fetch)
+    api_response = await news_api_client.get("/api/news", params={"view": "invalid"})
+
+    assert api_response.status_code == 422
+    [error] = api_response.json()["detail"]
+    assert error["loc"] == ["query", "view"]
 
 
 @pytest.mark.parametrize(
     "invalid_item",
     [
-        _item(title=" "),
-        _item(published="invalid date"),
-        _item(published="Sat, 12 Dec 2026 08:00:00"),
-        _item(url="http://www.sciencedaily.com/releases/story.htm"),
-        _item(url="https://www.sciencedaily.com.example.invalid/releases/story.htm"),
-        _item(url="https://www.sciencedaily.com/news/story.htm"),
-        _item(url="https://example.invalid@www.sciencedaily.com/releases/story.htm"),
-        _item(url=f"{_RELEASES}%2e%2e/story.htm"),
+        _rss_item_xml(title=" "),
+        _rss_item_xml(published="invalid date"),
+        _rss_item_xml(published="Sat, 12 Dec 2026 08:00:00"),
+        _rss_item_xml(url="http://www.sciencedaily.com/releases/story.htm"),
+        _rss_item_xml(url="https://www.sciencedaily.com.example.invalid/releases/story.htm"),
+        _rss_item_xml(url="https://www.sciencedaily.com/news/story.htm"),
+        _rss_item_xml(url="https://example.invalid@www.sciencedaily.com/releases/story.htm"),
+        _rss_item_xml(url=f"{_SCIENCEDAILY_RELEASES}%2e%2e/story.htm"),
         "<item><title>No link or date</title></item>",
     ],
     ids=["title", "date", "timezone", "http", "host", "path", "userinfo", "traversal", "missing"],
 )
 async def test_news_skips_invalid_records_without_marking_the_feed_unavailable(
-    get_news: GetNews, invalid_item: str
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, invalid_item: str
 ) -> None:
-    bodies = {_SCIENCE: _rss(invalid_item, _item()), _HEALTH: _rss(), _NASA: _rss()}
+    """Плохая запись не должна сделать недоступной всю ленту.
 
-    result = await get_news(lambda req: httpx.Response(200, content=bodies[str(req.url)]))
+    После невалидной записи в том же XML идёт корректная статья. Ожидаем `200`, все
+    ленты со статусом `ok` и только корректную статью в выдаче.
+    """
+    rss_responses_by_url = {
+        _SCIENCE: httpx.Response(200, content=_rss_feed_xml(invalid_item, _rss_item_xml())),
+        _HEALTH: httpx.Response(200, content=_rss_feed_xml()),
+        _NASA: httpx.Response(200, content=_rss_feed_xml()),
+    }
 
-    assert result.status_code == 200
-    assert result.json()["feeds"] == _feed_statuses()
-    assert [item["title"] for item in result.json()["items"]] == ["Sample research"]
+    rss_handler = _make_rss_response_handler(rss_responses_by_url)
+    stub_rss(rss_handler)
+    api_response = await news_api_client.get("/api/news")
+
+    assert api_response.status_code == 200
+    assert api_response.json()["feeds"] == _feed_statuses()
+    assert [item["title"] for item in api_response.json()["items"]] == ["Sample research"]
 
 
-async def test_news_empty_feeds_are_not_errors(get_news: GetNews) -> None:
-    result = await get_news(lambda _: httpx.Response(200, content=_rss()))
-
-    assert result.status_code == 200
-    assert result.json() == {"items": [], "feeds": _feed_statuses()}
-
-
-async def test_news_accepts_only_nasa_article_hosts_when_only_nasa_is_available(
-    get_news: GetNews,
+@pytest.mark.parametrize("view", [None, "candidates"], ids=["default", "candidates"])
+async def test_news_empty_feeds_are_not_errors(
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, view: str | None
 ) -> None:
-    nasa_rss = _rss(
-        _item("Main NASA site", "https://www.nasa.gov/missions/example/"),
-        _item("NASA Science site", "https://science.nasa.gov/earth/example/"),
-        _item("Different provider", f"{_RELEASES}foreign.htm"),
-        _item("Lookalike host", "https://science.nasa.gov.example.invalid/earth/example/"),
+    """Валидные RSS без записей дают `200`, пустой список и статусы `ok` в обоих режимах."""
+    stub_rss(lambda _: httpx.Response(200, content=_rss_feed_xml()))
+    api_response = await news_api_client.get(
+        "/api/news", params={"view": view} if view is not None else None
     )
 
-    def upstream(request: httpx.Request) -> httpx.Response:
-        if str(request.url) == _NASA:
-            return httpx.Response(200, content=nasa_rss)
-        return httpx.Response(502)
+    assert api_response.status_code == 200
+    assert api_response.json() == {"items": [], "feeds": _feed_statuses()}
 
-    result = await get_news(upstream)
 
-    assert result.status_code == 200
-    assert result.json()["feeds"] == _feed_statuses(science="unavailable", health="unavailable")
-    assert [(item["title"], item["source"]) for item in result.json()["items"]] == [
+@pytest.mark.parametrize("view", [None, "candidates"], ids=["default", "candidates"])
+async def test_news_accepts_only_nasa_article_hosts_when_only_nasa_is_available(
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, view: str | None
+) -> None:
+    """При недоступности ScienceDaily API отдаёт только статьи с разрешённых хостов NASA.
+
+    В RSS NASA есть две допустимые ссылки, ссылка на ScienceDaily и похожий хост с
+    префиксом `science.nasa.gov`. Последние две должны быть отброшены в обоих режимах:
+    проверка относится к конкретной ленте и сравнивает хост целиком. Ожидаем `200`, две
+    статьи NASA и статусы `unavailable` у обеих лент ScienceDaily.
+    """
+    nasa_rss_xml = _rss_feed_xml(
+        _rss_item_xml("Main NASA site", "https://www.nasa.gov/missions/example/"),
+        _rss_item_xml("NASA Science site", "https://science.nasa.gov/earth/example/"),
+        _rss_item_xml("Different provider", f"{_SCIENCEDAILY_RELEASES}foreign.htm"),
+        _rss_item_xml("Lookalike host", "https://science.nasa.gov.example.invalid/earth/example/"),
+    )
+
+    rss_responses_by_url = {
+        _SCIENCE: httpx.Response(502),
+        _HEALTH: httpx.Response(502),
+        _NASA: httpx.Response(200, content=nasa_rss_xml),
+    }
+
+    rss_handler = _make_rss_response_handler(rss_responses_by_url)
+    stub_rss(rss_handler)
+    api_response = await news_api_client.get(
+        "/api/news", params={"view": view} if view is not None else None
+    )
+
+    assert api_response.status_code == 200
+    assert api_response.json()["feeds"] == _feed_statuses(
+        science=FeedStatus.UNAVAILABLE, health=FeedStatus.UNAVAILABLE
+    )
+    assert [(item["title"], item["source"]) for item in api_response.json()["items"]] == [
         ("Main NASA site", "NASA"),
         ("NASA Science site", "NASA"),
     ]
 
 
 async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_topic(
-    get_news: GetNews, monkeypatch: pytest.MonkeyPatch
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Две ленты одной рубрики сохраняют независимые статусы.
+
+    Назначаем NASA ту же рубрику, что и ленте «Наука», и имитируем сбой NASA. Ожидаем `200`
+    и две записи с разными ID: `ok` для доступной ленты, `unavailable` для недоступной.
+    """
     feeds = tuple(
         replace(feed, topic="science") if feed.id == "nasa-technology" else feed
         for feed in service.FEEDS
     )
     monkeypatch.setattr(service, "FEEDS", feeds)
 
-    def upstream(request: httpx.Request) -> httpx.Response:
-        if str(request.url) == _NASA:
-            return httpx.Response(502)
-        return httpx.Response(200, content=_rss())
+    rss_responses_by_url = {
+        _SCIENCE: httpx.Response(200, content=_rss_feed_xml()),
+        _HEALTH: httpx.Response(200, content=_rss_feed_xml()),
+        _NASA: httpx.Response(502),
+    }
 
-    result = await get_news(upstream)
+    rss_handler = _make_rss_response_handler(rss_responses_by_url)
+    stub_rss(rss_handler)
+    api_response = await news_api_client.get("/api/news")
 
-    assert result.status_code == 200
+    assert api_response.status_code == 200
     assert [
         (feed["id"], feed["status"])
-        for feed in result.json()["feeds"]
+        for feed in api_response.json()["feeds"]
         if feed["topic"] == "science"
-    ] == [("sciencedaily-science", "ok"), ("nasa-technology", "unavailable")]
+    ] == [
+        ("sciencedaily-science", FeedStatus.OK.value),
+        ("nasa-technology", FeedStatus.UNAVAILABLE.value),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -248,10 +427,10 @@ async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_topic(
         pytest.param(200, b"<html>Unavailable</html>", None, id="not-rss"),
         pytest.param(200, b"<rss><channel>", None, id="malformed-xml"),
         pytest.param(200, b"<rss/>", None, id="missing-channel"),
-        pytest.param(200, b"<!DOCTYPE rss>" + _rss(_item()), None, id="doctype"),
+        pytest.param(200, b"<!DOCTYPE rss>" + _rss_feed_xml(_rss_item_xml()), None, id="doctype"),
         pytest.param(
             200,
-            b'<?xml version="1.0" encoding="shift_jis"?>' + _rss(),
+            b'<?xml version="1.0" encoding="shift_jis"?>' + _rss_feed_xml(),
             None,
             id="unsupported-xml-encoding",
         ),
@@ -259,107 +438,169 @@ async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_topic(
     ],
 )
 async def test_news_still_serves_the_other_feed_when_one_fails(
-    get_news: GetNews, status: int, body: bytes, headers: dict[str, str] | None
+    news_api_client: httpx.AsyncClient,
+    stub_rss: StubRss,
+    status: int,
+    body: bytes,
+    headers: dict[str, str] | None,
 ) -> None:
-    def upstream(request: httpx.Request) -> httpx.Response:
-        if str(request.url) == _HEALTH:
-            return httpx.Response(200, content=_rss(_item()))
-        if str(request.url) == _NASA:
-            return httpx.Response(200, content=_rss())
-        return httpx.Response(status, content=body, headers=headers)
+    """Сбой одной RSS-ленты не убирает новости из остальных.
 
-    result = await get_news(upstream)
+    Варианты проверяют ошибки HTTP и непригодные ответы RSS. Лента «Здоровье» отдаёт
+    статью, NASA — валидную пустую ленту. Ожидаем `200`, статус `unavailable` только
+    у ленты «Наука» и сохранение статьи из «Здоровья».
+    """
+    rss_responses_by_url = {
+        _SCIENCE: httpx.Response(status, content=body, headers=headers),
+        _HEALTH: httpx.Response(200, content=_rss_feed_xml(_rss_item_xml())),
+        _NASA: httpx.Response(200, content=_rss_feed_xml()),
+    }
 
-    assert result.status_code == 200
-    assert result.json()["feeds"] == _feed_statuses(science="unavailable")
-    assert [item["topics"] for item in result.json()["items"]] == [["health"]]
+    rss_handler = _make_rss_response_handler(rss_responses_by_url)
+    stub_rss(rss_handler)
+    api_response = await news_api_client.get("/api/news")
+
+    assert api_response.status_code == 200
+    assert api_response.json()["feeds"] == _feed_statuses(science=FeedStatus.UNAVAILABLE)
+    assert [item["topics"] for item in api_response.json()["items"]] == [["health"]]
 
 
 async def test_news_reports_a_timeout_without_discarding_the_working_feed(
-    get_news: GetNews, monkeypatch: pytest.MonkeyPatch
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """По тайм-ауту зависший запрос отменяется, а доступные новости остаются в ответе.
+
+    Заглушка «Науки» ждёт без ответа и отмечает завершение через `finally`. Ожидаем сигнал
+    отмены, `200` со статьёй из «Здоровья» и статус `unavailable` только у зависшей ленты.
+    """
     monkeypatch.setattr(service, "FEED_TIMEOUT_SECONDS", 0.05)
     cancelled = asyncio.Event()
 
-    async def upstream(request: httpx.Request) -> httpx.Response:
+    async def rss_handler(request: httpx.Request) -> httpx.Response:
         if str(request.url) == _SCIENCE:
             try:
                 await asyncio.Future[None]()
             finally:
                 cancelled.set()
         if str(request.url) == _NASA:
-            return httpx.Response(200, content=_rss())
-        return httpx.Response(200, content=_rss(_item()))
+            return httpx.Response(200, content=_rss_feed_xml())
+        return httpx.Response(200, content=_rss_feed_xml(_rss_item_xml()))
 
+    stub_rss(rss_handler)
     async with asyncio.timeout(2):
-        result = await get_news(upstream)
+        api_response = await news_api_client.get("/api/news")
 
-    assert result.status_code == 200
+    assert api_response.status_code == 200
     assert cancelled.is_set()
-    assert result.json()["feeds"] == _feed_statuses(science="unavailable")
-    assert [item["topics"] for item in result.json()["items"]] == [["health"]]
+    assert api_response.json()["feeds"] == _feed_statuses(science=FeedStatus.UNAVAILABLE)
+    assert [item["topics"] for item in api_response.json()["items"]] == [["health"]]
 
 
 async def test_news_stops_reading_when_a_stream_exceeds_the_size_limit(
-    get_news: GetNews, caplog: pytest.LogCaptureFixture
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Поток RSS прекращают читать сразу после превышения лимита в 512 КиБ.
+
+    Первые два фрагмента уже превышают лимит; чтение третьего роняет тест. Так проверяем,
+    что размер контролируется во время чтения, а не после загрузки. Ожидаем `200` с пустой
+    выдачей, статус `unavailable` для большой ленты и фиксированную причину в логе.
+    """
+
     class OversizedFeed(httpx.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
             yield b"<rss><channel>" + b" " * (256 * 1024)
             yield b" " * (256 * 1024)
             raise AssertionError("Feed was read past the size limit")
 
-    def upstream(request: httpx.Request) -> httpx.Response:
+    def rss_handler(request: httpx.Request) -> httpx.Response:
         if str(request.url) == _SCIENCE:
             return httpx.Response(200, stream=OversizedFeed())
-        return httpx.Response(200, content=_rss())
+        return httpx.Response(200, content=_rss_feed_xml())
 
-    result = await get_news(upstream)
+    stub_rss(rss_handler)
+    api_response = await news_api_client.get("/api/news")
 
-    assert result.status_code == 200
-    assert result.json() == {"items": [], "feeds": _feed_statuses(science="unavailable")}
+    assert api_response.status_code == 200
+    assert api_response.json() == {
+        "items": [],
+        "feeds": _feed_statuses(science=FeedStatus.UNAVAILABLE),
+    }
     assert caplog.messages == [
         "News feed unavailable: feed=sciencedaily-science reason=Feed size limit exceeded"
     ]
 
 
 async def test_news_does_not_log_raw_transport_errors(
-    get_news: GetNews, caplog: pytest.LogCaptureFixture
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, caplog: pytest.LogCaptureFixture
 ) -> None:
-    def upstream(request: httpx.Request) -> httpx.Response:
+    """Текст ошибки RSS-транспорта не попадает в лог.
+
+    Подставляем `ReadError` с узнаваемым текстом. Остальные ленты пусты, но доступны,
+    поэтому ожидаем `200`, статус `unavailable` только для сломанной ленты и запись
+    с типом исключения вместо исходного текста.
+    """
+
+    def rss_handler(request: httpx.Request) -> httpx.Response:
         if str(request.url) == _SCIENCE:
             raise httpx.ReadError("Raw upstream diagnostic", request=request)
-        return httpx.Response(200, content=_rss())
+        return httpx.Response(200, content=_rss_feed_xml())
 
-    result = await get_news(upstream)
+    stub_rss(rss_handler)
+    api_response = await news_api_client.get("/api/news")
 
-    assert result.status_code == 200
-    assert result.json() == {"items": [], "feeds": _feed_statuses(science="unavailable")}
+    assert api_response.status_code == 200
+    assert api_response.json() == {
+        "items": [],
+        "feeds": _feed_statuses(science=FeedStatus.UNAVAILABLE),
+    }
     assert caplog.messages == ["News feed unavailable: feed=sciencedaily-science reason=ReadError"]
 
 
-async def test_news_reports_503_if_all_feeds_fail(get_news: GetNews) -> None:
-    result = await get_news(lambda _: httpx.Response(503, content=b"Upstream detail"))
+@pytest.mark.parametrize("view", [None, "candidates"], ids=["default", "candidates"])
+async def test_news_reports_503_if_all_feeds_fail(
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss, view: str | None
+) -> None:
+    """При отказе всех лент оба режима дают `503`, пустую выдачу и статусы `unavailable`.
 
-    assert result.status_code == 503
-    assert result.json() == {
+    Заглушки возвращают диагностический текст, но клиент должен получить только поля
+    контракта новостей, без деталей внешней ошибки.
+    """
+    stub_rss(lambda _: httpx.Response(503, content=b"Upstream detail"))
+    api_response = await news_api_client.get(
+        "/api/news", params={"view": view} if view is not None else None
+    )
+
+    assert api_response.status_code == 503
+    assert api_response.json() == {
         "items": [],
-        "feeds": _feed_statuses(science="unavailable", health="unavailable", nasa="unavailable"),
+        "feeds": _feed_statuses(
+            science=FeedStatus.UNAVAILABLE,
+            health=FeedStatus.UNAVAILABLE,
+            nasa=FeedStatus.UNAVAILABLE,
+        ),
     }
 
 
-async def test_news_documents_the_same_response_schema_for_200_and_503() -> None:
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app()), base_url="http://testserver"
-    ) as client:
-        schema = (await client.get("/openapi.json")).json()
+async def test_news_documents_the_same_response_schema_for_200_and_503(
+    news_api_client: httpx.AsyncClient,
+) -> None:
+    """OpenAPI описывает режимы выдачи, валидацию и статусы лент.
+
+    Ожидаем необязательный `view` с умолчанием `recent`, описание ответа `422` и одну
+    схему `NewsRead` для `200` и `503`, чтобы клиенты могли читать статусы лент при сбое.
+    """
+    schema = (await news_api_client.get("/openapi.json")).json()
 
     operation = schema["paths"]["/api/news"]["get"]
-    assert "parameters" not in operation
-    assert set(operation["responses"]) == {"200", "503"}
+    [view] = operation["parameters"]
+    assert (view["name"], view["in"], view["required"]) == ("view", "query", False)
+    assert view["schema"]["default"] == "recent"
+    assert schema["components"]["schemas"]["NewsView"]["enum"] == ["recent", "candidates"]
+    assert set(operation["responses"]) == {"200", "422", "503"}
     assert operation["responses"]["503"]["description"] == "Ни одна новостная лента недоступна"
     for status in ("200", "503"):
         assert operation["responses"][status]["content"]["application/json"]["schema"] == {
             "$ref": "#/components/schemas/NewsRead"
         }
+    # Фиксируем публичные строки независимо от значений Python-перечисления.
     assert schema["components"]["schemas"]["FeedStatus"]["enum"] == ["ok", "unavailable"]

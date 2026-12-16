@@ -9,11 +9,12 @@ from xml.parsers.expat import ExpatError, ParserCreate
 import httpx
 
 from app.api.news.feeds import FEEDS, FeedConfig
-from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRead
+from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRead, NewsView
 
 FEED_TIMEOUT_SECONDS = 5.0
 _MAX_FEED_BYTES = 512 * 1024
 _MAX_NEWS_ITEMS = 20
+_MAX_CANDIDATES_PER_FEED = 20
 _ITEM_PATH = ["rss", "channel", "item"]
 _ITEM_FIELDS = frozenset({"title", "link", "pubDate"})
 logger = logging.getLogger(__name__)
@@ -23,11 +24,16 @@ class _InvalidFeed(Exception):
     """Ошибка обработки ленты с фиксированным сообщением, безопасным для логирования."""
 
 
-async def load_news(client: httpx.AsyncClient) -> NewsRead:
-    """Загружает текущие ленты без хранения; сбои не скрывают результаты доступных лент."""
+async def load_news(client: httpx.AsyncClient, *, view: NewsView = NewsView.RECENT) -> NewsRead:
+    """Загружает ленты без хранения и ограничивает выдачу по выбранному режиму.
+
+    В режиме кандидатов отбор идёт отдельно по каждой ленте, а рубрики выбранных статей
+    собираются из всех доступных лент.
+    """
     results = await asyncio.gather(*(_load_feed(client, feed) for feed in FEEDS))
+    available_items = [items for items in results if items is not None]
     by_url: dict[str, NewsItem] = {}
-    for item in chain.from_iterable(items for items in results if items is not None):
+    for item in chain.from_iterable(available_items):
         previous = by_url.get(item.url)
         if previous is None:
             by_url[item.url] = item
@@ -37,8 +43,13 @@ async def load_news(client: httpx.AsyncClient) -> NewsRead:
         by_url[item.url] = newest.model_copy(update={"topics": topics})
 
     items = sorted(by_url.values(), key=lambda item: item.published_at, reverse=True)
+    if view is NewsView.CANDIDATES:
+        candidate_urls = _select_candidate_urls(available_items)
+        items = [item for item in items if item.url in candidate_urls]
+    else:
+        items = items[:_MAX_NEWS_ITEMS]
     return NewsRead(
-        items=items[:_MAX_NEWS_ITEMS],
+        items=items,
         feeds=[
             NewsFeed(
                 id=feed.id,
@@ -49,6 +60,15 @@ async def load_news(client: httpx.AsyncClient) -> NewsRead:
             for feed, result in zip(FEEDS, results, strict=True)
         ],
     )
+
+
+def _select_candidate_urls(feeds: list[list[NewsItem]]) -> set[str]:
+    urls: set[str] = set()
+    for items in feeds:
+        newest_first = sorted(items, key=lambda item: item.published_at, reverse=True)
+        unique_urls = list(dict.fromkeys(item.url for item in newest_first))
+        urls.update(unique_urls[:_MAX_CANDIDATES_PER_FEED])
+    return urls
 
 
 async def _load_feed(client: httpx.AsyncClient, feed: FeedConfig) -> list[NewsItem] | None:

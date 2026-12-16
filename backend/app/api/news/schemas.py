@@ -6,6 +6,11 @@ from pydantic import AwareDatetime, BaseModel
 type NewsTopic = Literal["science", "health", "technology"]
 
 
+class NewsView(StrEnum):
+    RECENT = "recent"
+    CANDIDATES = "candidates"
+
+
 class FeedStatus(StrEnum):
     OK = "ok"
     UNAVAILABLE = "unavailable"
