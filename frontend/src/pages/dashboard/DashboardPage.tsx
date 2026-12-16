@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { HabitsTile } from '../../features/habits/HabitsTile';
 import { NewsTile } from '../../features/news/NewsTile';
 import { ProfileTile } from '../../features/profile/ProfileTile';
+import type { InterestCode } from '../../shared/api/generated/types.gen';
 import { openGuestSession } from '../../shared/api/guest-session';
 import { firstDay, lastDay, localToday, shiftDay } from '../../shared/lib/calendar-date';
 import './dashboard.css';
@@ -12,6 +13,7 @@ export function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState(localToday);
   const [session, setSession] = useState<SessionState>('loading');
   const [sessionAttempt, setSessionAttempt] = useState(0);
+  const [savedInterests, setSavedInterests] = useState<readonly InterestCode[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -44,7 +46,7 @@ export function DashboardPage() {
       )}
 
       <div className="dashboard-grid">
-        {session === 'ready' && <ProfileTile />}
+        {session === 'ready' && <ProfileTile onSavedInterestsChange={setSavedInterests} />}
 
         <section className="dashboard-tile" aria-labelledby="calendar-title">
           <h2 id="calendar-title">Календарь</h2>
@@ -65,7 +67,7 @@ export function DashboardPage() {
         </section>
 
         {session === 'ready' && <HabitsTile selectedDate={selectedDate} />}
-        <NewsTile />
+        <NewsTile savedInterests={savedInterests} />
       </div>
     </main>
   );

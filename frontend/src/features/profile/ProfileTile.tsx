@@ -44,6 +44,10 @@ type SaveState =
   | { kind: 'idle' | 'saving' | 'saved' }
   | { kind: 'error'; message: string };
 
+type SavedInterestsProps = {
+  onSavedInterestsChange: (interests: readonly InterestCode[]) => void;
+};
+
 function saveErrorMessage(error: unknown): string {
   if (error instanceof ProfileApiError) {
     if (error.status === 422) {
@@ -56,7 +60,7 @@ function saveErrorMessage(error: unknown): string {
   return 'Не удалось сохранить профиль. Введённые данные не сброшены — попробуйте ещё раз.';
 }
 
-function ProfileForm({ initialProfile }: { initialProfile: ProfileRead | null }) {
+function ProfileForm({ initialProfile, onSavedInterestsChange }: SavedInterestsProps & { initialProfile: ProfileRead | null }) {
   const [birthDate, setBirthDate] = useState(initialProfile?.birth_date ?? '');
   const [interests, setInterests] = useState(() => initialProfile?.interests.filter(isInterest) ?? []);
   const [savedProfile, setSavedProfile] = useState(initialProfile);
@@ -72,7 +76,9 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileRead | null })
     }
     setSaveState({ kind: 'saving' });
     try {
-      setSavedProfile(await saveGuestProfile({ birth_date: birthDate, interests }));
+      const profile = await saveGuestProfile({ birth_date: birthDate, interests });
+      setSavedProfile(profile);
+      onSavedInterestsChange(profile.interests.filter(isInterest));
       setSaveState({ kind: 'saved' });
     } catch (error) {
       setSaveState({ kind: 'error', message: saveErrorMessage(error) });
@@ -146,7 +152,7 @@ function ProfileForm({ initialProfile }: { initialProfile: ProfileRead | null })
   );
 }
 
-export function ProfileTile() {
+export function ProfileTile({ onSavedInterestsChange }: SavedInterestsProps) {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
 
@@ -156,6 +162,7 @@ export function ProfileTile() {
       (profile) => {
         if (active) {
           setLoadState({ kind: 'ready', profile });
+          onSavedInterestsChange(profile?.interests.filter(isInterest) ?? []);
         }
       },
       (error: unknown) => {
@@ -168,7 +175,7 @@ export function ProfileTile() {
       },
     );
     return () => { active = false; };
-  }, [loadAttempt]);
+  }, [loadAttempt, onSavedInterestsChange]);
 
   return (
     <section className="dashboard-tile dashboard-profile" aria-labelledby="profile-title">
@@ -187,7 +194,9 @@ export function ProfileTile() {
           </button>
         </div>
       )}
-      {loadState.kind === 'ready' && <ProfileForm initialProfile={loadState.profile} />}
+      {loadState.kind === 'ready' && (
+        <ProfileForm initialProfile={loadState.profile} onSavedInterestsChange={onSavedInterestsChange} />
+      )}
     </section>
   );
 }

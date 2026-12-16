@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import type { NewsFeed, NewsTopic } from '../../shared/api/generated/types.gen';
+import type { InterestCode, NewsFeed, NewsTopic } from '../../shared/api/generated/types.gen';
 import { getNews, type NewsResult } from '../../shared/api/news';
+import { rankNews } from './rankNews';
 import './news.css';
 
 const topicLabels: Record<NewsTopic, string> = {
@@ -9,6 +10,7 @@ const topicLabels: Record<NewsTopic, string> = {
   technology: 'Технологии',
 };
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' });
+const maxVisibleItems = 20;
 
 type NewsState = { status: 'loading' } | NewsResult;
 
@@ -23,7 +25,7 @@ function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
   );
 }
 
-export function NewsTile() {
+export function NewsTile({ savedInterests }: { savedInterests: readonly InterestCode[] }) {
   const [state, setState] = useState<NewsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -42,7 +44,9 @@ export function NewsTile() {
     return () => controller.abort();
   }, [attempt]);
 
-  const items = state.status === 'ready' ? state.news.items : [];
+  const visibleItems = state.status === 'ready'
+    ? rankNews(state.news.items, savedInterests).slice(0, maxVisibleItems)
+    : [];
   const unavailable = state.status === 'ready'
     ? state.news.feeds.filter((feed) => feed.status === 'unavailable')
     : state.status === 'error' ? state.feeds : [];
@@ -52,7 +56,7 @@ export function NewsTile() {
       <h2 id="news-title" tabIndex={-1} ref={heading}>Новости</h2>
       <div role="status">
         {state.status === 'loading' && <p className="dashboard-note">Загружаем новости…</p>}
-        {state.status === 'ready' && items.length === 0 && (
+        {state.status === 'ready' && visibleItems.length === 0 && (
           <p className="dashboard-empty">
             {unavailable.length ? 'В доступных лентах пока нет новостей.' : 'Пока нет новостей.'}
           </p>
@@ -72,18 +76,21 @@ export function NewsTile() {
           </button>
         </>
       )}
-      {items.length > 0 && (
+      {visibleItems.length > 0 && (
         <ol className="news-list" role="list" aria-label="Статьи">
-          {items.map((item) => (
+          {visibleItems.map(({ item, matchedTopics }) => (
             <li className="news-card" key={item.url}>
               {item.topics.length > 0 && (
                 <p className="news-topics">
-                  {item.topics.map((topic) => <span key={topic}>{topicLabels[topic]}</span>)}
+                  {[...new Set(item.topics)].map((topic) => <span key={topic}>{topicLabels[topic]}</span>)}
                 </p>
               )}
               <h3 className="news-title">
                 <a className="news-headline" href={item.url} lang="en">{item.title}</a>
               </h3>
+              {matchedTopics.length > 0 && (
+                <p className="news-reason">По вашим интересам: {matchedTopics.map((topic) => topicLabels[topic]).join(', ')}</p>
+              )}
               <p className="news-meta">
                 <span>{item.source}</span>
                 {' · '}

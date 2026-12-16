@@ -157,6 +157,11 @@ export type NewsRead = {
 export type NewsTopic = 'science' | 'health' | 'technology';
 
 /**
+ * NewsView
+ */
+export type NewsView = 'recent' | 'candidates';
+
+/**
  * ProfileRead
  */
 export type ProfileRead = {
@@ -519,11 +524,20 @@ export type HabitHistoryApiHabitsHabitIdCompletionsGetResponse = HabitHistoryApi
 export type ListNewsApiNewsGetData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Режим выдачи: recent — до 20 всего, candidates — до 20 из каждой ленты.
+         */
+        view?: NewsView;
+    };
     url: '/api/news';
 };
 
 export type ListNewsApiNewsGetErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
     /**
      * Ни одна новостная лента недоступна
      */

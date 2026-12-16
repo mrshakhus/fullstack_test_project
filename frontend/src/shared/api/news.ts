@@ -8,6 +8,8 @@ import type {
 import { apiRequest } from './request';
 
 const path: ListNewsApiNewsGetData['url'] = '/api/news';
+const query = { view: 'candidates' } satisfies NonNullable<ListNewsApiNewsGetData['query']>;
+const maxCandidates = 60;
 const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export type NewsResult =
@@ -53,13 +55,13 @@ function isNewsFeed(value: unknown): value is NewsFeed {
 }
 
 function isNewsRead(value: unknown): value is NewsRead {
-  return isRecord(value) && Array.isArray(value.items) && value.items.length <= 20
+  return isRecord(value) && Array.isArray(value.items) && value.items.length <= maxCandidates
     && value.items.every(isNewsItem) && Array.isArray(value.feeds) && value.feeds.length > 0
     && value.feeds.every(isNewsFeed);
 }
 
 export async function getNews(signal: AbortSignal): Promise<NewsResult> {
-  const response = await apiRequest(path, { signal });
+  const response = await apiRequest(`${path}?${new URLSearchParams(query)}`, { signal });
   if (response.status !== 200 && response.status !== 503) {
     throw new Error(`News API returned HTTP ${response.status}`);
   }

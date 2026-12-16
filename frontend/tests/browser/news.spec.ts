@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import type { NewsItem, NewsRead } from '../../src/shared/api/generated/types.gen';
-import { emptyNews } from './news-fixtures';
+import type { NewsItem, NewsRead, ProfileRead, ProfileWrite } from '../../src/shared/api/generated/types.gen';
+import { emptyNews, newsCandidatesPath } from './news-fixtures';
 
 const first: NewsItem = {
   title: 'What scientists learned about the ocean and the life it supports',
@@ -42,6 +42,7 @@ function pauseResponse() {
 async function stubApi(page: Page, news: (route: Route) => Promise<void>, options: {
   sessionStatus?: number;
   sessionGate?: Promise<void>;
+  profile?: (route: Route) => Promise<void>;
 } = {}) {
   const newsRequests: string[] = [];
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
@@ -50,7 +51,7 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
     switch (`${request.method()} ${pathname}`) {
       case 'GET /api/news':
         newsRequests.push(pathname + search);
-        expect(search).toBe('');
+        expect(pathname + search).toBe(newsCandidatesPath);
         expect(request.postData()).toBeNull();
         await news(route);
         break;
@@ -59,7 +60,12 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
         await route.fulfill({ status: options.sessionStatus ?? 204 });
         break;
       case 'GET /api/profile':
-        await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
+        if (options.profile) await options.profile(route);
+        else await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
+        break;
+      case 'PUT /api/profile':
+        if (options.profile) await options.profile(route);
+        else await route.abort();
         break;
       case 'GET /api/habits':
         await route.fulfill({ json: { date: searchParams.get('date'), items: [], next_offset: null } });
@@ -135,7 +141,7 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
     expect((await habitsAfterDateChange).status()).toBe(200);
     await expect(page.getByLabel('Выбранная дата')).toHaveValue('2026-02-28');
     await expect(links).toHaveText(titles);
-    expect(requests).toEqual(['/api/news']);
+    expect(requests).toEqual([newsCandidatesPath]);
 
     await habits.getByRole('button', { name: 'Добавить привычку' }).press('Tab');
     await expect(links.first()).toBeFocused();
@@ -166,7 +172,133 @@ test('новости загружаются до ответа гостевой �
   session.release();
   await expect(page.getByRole('alert')).toHaveText('Не удалось открыть гостевую сессию.');
   await expect(tile.getByRole('link')).toHaveText(first.title);
-  expect(requests).toEqual(['/api/news']);
+  expect(requests).toEqual([newsCandidatesPath]);
+});
+
+test('новости меняют порядок только по сохранённым интересам, в том числе после перезагрузки', async ({ page }) => {
+  const scienceDailyItems = Array.from({ length: 25 }, (_, index): NewsItem => ({
+    title: `Science Daily article ${index + 1}`,
+    url: `https://www.sciencedaily.com/releases/2026/03/article-${index + 1}.htm`,
+    source: 'Science Daily',
+    published_at: new Date(Date.parse(first.published_at) - index * 60_000).toISOString(),
+    topics: [index % 2 === 0 ? 'science' : 'health'],
+  }));
+  const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['technology'] };
+  const savedProfile: ProfileRead = { ...draft, age: 25, zodiac_sign: 'taurus' };
+  const saveResponse = pauseResponse();
+  const profileAfterReload = pauseResponse();
+  const saveBodies: unknown[] = [];
+  let saved = false;
+  let profileLoads = 0;
+  const requests = await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: [...scienceDailyItems, second],
+  } satisfies NewsRead }), {
+    profile: async (route) => {
+      if (route.request().method() === 'GET') {
+        profileLoads += 1;
+        if (saved) {
+          await profileAfterReload.wait;
+          await route.fulfill({ json: savedProfile });
+        } else {
+          await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
+        }
+      } else {
+        saveBodies.push(route.request().postDataJSON());
+        if (saved) await route.fulfill({ status: 500 });
+        else {
+          await saveResponse.wait;
+          saved = true;
+          await route.fulfill({ status: 201, json: savedProfile });
+        }
+      }
+    },
+  });
+
+  await page.goto('/');
+  const tile = page.getByRole('region', { name: 'Новости' });
+  const links = tile.getByRole('list', { name: 'Статьи' }).getByRole('link');
+  const profile = page.getByRole('region', { name: 'Гостевой профиль' });
+  const technology = profile.getByRole('checkbox', { name: 'Технологии' });
+  const save = profile.getByRole('button', { name: 'Сохранить профиль' });
+  const freshTitles = scienceDailyItems.slice(0, 20).map((item) => item.title);
+  const rankedTitles = [second.title, ...freshTitles.slice(0, 19)];
+  const explanation = tile.getByText('По вашим интересам: Технологии', { exact: true });
+
+  await expect(links).toHaveText(freshTitles);
+  await profile.getByLabel('Дата рождения').fill(draft.birth_date);
+  await technology.check();
+  await expect(links).toHaveText(freshTitles);
+  await expect(explanation).toHaveCount(0);
+
+  await save.click();
+  await expect(profile.getByRole('status')).toHaveText('Сохранение профиля…');
+  await expect(links).toHaveText(freshTitles);
+  saveResponse.release();
+  await expect(profile.getByRole('status')).toHaveText('Профиль сохранён.');
+  await expect(links).toHaveText(rankedTitles);
+  await expect(explanation).toBeVisible();
+  expect(requests).toEqual([newsCandidatesPath]);
+
+  await technology.uncheck();
+  await save.click();
+  await expect(profile.getByRole('alert')).toContainText('Не удалось сохранить профиль');
+  await expect(technology).not.toBeChecked();
+  await expect(links).toHaveText(rankedTitles);
+  await expect(explanation).toBeVisible();
+  expect(saveBodies).toEqual([draft, { ...draft, interests: [] }]);
+  expect(requests).toEqual([newsCandidatesPath]);
+  expect(profileLoads).toBe(1);
+
+  await page.reload();
+  await expect(profile.getByRole('status')).toHaveText('Загружаем профиль…');
+  await expect(links).toHaveText(freshTitles);
+  await expect(explanation).toHaveCount(0);
+  profileAfterReload.release();
+  await expect(technology).toBeChecked();
+  await expect(links).toHaveText(rankedTitles);
+  await expect(explanation).toBeVisible();
+  expect(requests).toEqual([newsCandidatesPath, newsCandidatesPath]);
+  expect(profileLoads).toBe(2);
+});
+
+test('каждая совпавшая рубрика учитывается один раз, остальные рубрики остаются видимыми', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  const repeatedTopic: NewsItem = {
+    ...layoutItems[2], published_at: '2026-03-03T00:00:00Z', topics: ['science', 'science'],
+  };
+  const multiTopic: NewsItem = { ...first, topics: ['science', 'health', 'technology'] };
+  const profile: ProfileRead = {
+    birth_date: '2000-05-01', interests: ['science', 'health', 'culture'], age: 25, zodiac_sign: 'taurus',
+  };
+  await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: [repeatedTopic, multiTopic, second, layoutItems[3]],
+  } satisfies NewsRead }), { profile: (route) => route.fulfill({ json: profile }) });
+
+  await page.goto('/');
+  const stories = page.getByRole('list', { name: 'Статьи' });
+  await expect(stories.getByRole('link')).toHaveText([multiTopic.title, repeatedTopic.title, layoutItems[3].title, second.title]);
+  const firstCard = stories.getByRole('listitem').first();
+  await expect(firstCard.getByText('По вашим интересам: Наука, Здоровье', { exact: true })).toBeVisible();
+  await expect(firstCard.getByText('Технологии', { exact: true })).toBeVisible();
+  await expect(stories.getByRole('listitem').nth(1).getByText('По вашим интересам: Наука', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+const fullCandidateSet = emptyNews.feeds.flatMap(({ id, source, topic }) => (
+  Array.from({ length: 20 }, (_, index): NewsItem => ({
+    ...first,
+    title: `${source} ${topic} article ${index + 1}`,
+    url: new URL(`${id}-${index + 1}`, topic === 'technology' ? second.url : first.url).href,
+    source,
+    topics: [topic],
+  }))
+));
+
+test('принимает 60 кандидатов, но показывает только 20 карточек', async ({ page }) => {
+  await stubApi(page, (route) => route.fulfill({ json: { ...emptyNews, items: fullCandidateSet } satisfies NewsRead }));
+  await page.goto('/');
+  const links = page.getByRole('list', { name: 'Статьи' }).getByRole('link');
+  await expect(links).toHaveText(fullCandidateSet.slice(0, 20).map((item) => item.title));
 });
 
 const successfulResponses = [
@@ -218,7 +350,7 @@ test('ответ 503 показывает недоступные ленты, п�
   await expect(tile.getByRole('alert')).toHaveCount(0);
   await expect(tile.getByText('Недоступные ленты:')).toHaveCount(0);
   await expect(retry).toHaveCount(0);
-  expect(requests).toEqual(['/api/news', '/api/news']);
+  expect(requests).toEqual([newsCandidatesPath, newsCandidatesPath]);
 });
 
 const failures: { label: string; respond: (route: Route) => Promise<void> }[] = [
@@ -232,6 +364,9 @@ const failures: { label: string; respond: (route: Route) => Promise<void> }[] = 
   } }) },
   { label: 'некорректная дата статьи', respond: (route) => route.fulfill({ json: {
     ...emptyNews, items: [{ ...first, published_at: '2026-02-30T00:30:00Z' }],
+  } }) },
+  { label: 'больше 60 кандидатов', respond: (route) => route.fulfill({ json: {
+    ...emptyNews, items: [...fullCandidateSet, first],
   } }) },
 ];
 

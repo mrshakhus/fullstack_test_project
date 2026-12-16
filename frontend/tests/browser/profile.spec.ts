@@ -1,26 +1,28 @@
 import { expect, test } from '@playwright/test';
 import type { ProfileRead, ProfileWrite } from '../../src/shared/api/generated/types.gen';
-import { emptyNews } from './news-fixtures';
+import { emptyNews, newsCandidatesPath } from './news-fixtures';
 
 test('после ошибки сохранения черновик остаётся и его можно отправить повторно', async ({ page }) => {
   const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['science'] };
   const savedProfile: ProfileRead = { ...draft, age: 26, zodiac_sign: 'taurus' };
   const calls: string[] = [];
   const saveBodies: unknown[] = [];
+  const newsCall = `GET ${newsCandidatesPath}`;
 
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const request = route.request();
-    const call = `${request.method()} ${new URL(request.url()).pathname}`;
+    const { pathname, search, searchParams } = new URL(request.url());
+    const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;
     calls.push(call);
 
     if (call === 'POST /api/guest-session') {
       await route.fulfill({ status: 204 });
-    } else if (call === 'GET /api/news') {
+    } else if (call === newsCall) {
       await route.fulfill({ json: emptyNews });
     } else if (call === 'GET /api/profile') {
       await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
     } else if (call === 'GET /api/habits') {
-      await route.fulfill({ json: { date: new URL(request.url()).searchParams.get('date'), items: [], next_offset: null } });
+      await route.fulfill({ json: { date: searchParams.get('date'), items: [], next_offset: null } });
     } else if (call === 'PUT /api/profile') {
       saveBodies.push(request.postDataJSON());
       if (saveBodies.length === 1) {
@@ -59,9 +61,9 @@ test('после ошибки сохранения черновик остаёт
   await expect(profile.getByRole('alert')).toHaveCount(0);
   await expect(summary.getByText('26', { exact: true })).toBeVisible();
   await expect(summary.getByText('Телец', { exact: true })).toBeVisible();
-  expect(calls.filter((call) => call === 'GET /api/news')).toEqual(['GET /api/news']);
+  expect(calls.filter((call) => call === newsCall)).toEqual([newsCall]);
   expect(calls.filter((call) => call === 'GET /api/habits')).toEqual(['GET /api/habits']);
-  expect(calls.filter((call) => call !== 'GET /api/habits' && call !== 'GET /api/news')).toEqual([
+  expect(calls.filter((call) => call !== 'GET /api/habits' && call !== newsCall)).toEqual([
     'POST /api/guest-session',
     'GET /api/profile',
     'PUT /api/profile',

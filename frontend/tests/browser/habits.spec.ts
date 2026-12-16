@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { HabitListRead, HabitRead } from '../../src/shared/api/generated/types.gen';
-import { emptyNews } from './news-fixtures';
+import { emptyNews, newsCandidatesPath } from './news-fixtures';
 
 const habit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0e', name: 'Читать десять минут' };
 const anotherHabit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0f', name: 'Разминка' };
 const completions = `/api/habits/${habit.id}/completions`;
 const today = '2026-03-01';
 const previous = '2026-02-28';
+const newsCall = `GET ${newsCandidatesPath}`;
 
 function pauseResponse() {
   let release: (() => void) | undefined;
@@ -28,13 +29,13 @@ for (const width of [320, 1280]) {
 
     await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
       const request = route.request();
-      const { pathname, searchParams } = new URL(request.url());
-      const call = `${request.method()} ${pathname}`;
+      const { pathname, search, searchParams } = new URL(request.url());
+      const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;
       calls.push(call);
       if (call === 'POST /api/guest-session') {
         await session.wait;
         await route.fulfill({ status: 204 });
-      } else if (call === 'GET /api/news') {
+      } else if (call === newsCall) {
         await route.fulfill({ json: emptyNews });
       } else if (call === 'GET /api/profile') {
         await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
@@ -72,7 +73,7 @@ for (const width of [320, 1280]) {
     const day = page.getByLabel('Выбранная дата');
     await expect(day).toHaveValue(today);
     await expect(page.getByRole('status').filter({ hasText: 'Открываем гостевую сессию…' })).toBeVisible();
-    await expect.poll(() => [...calls].sort()).toEqual(['GET /api/news', 'POST /api/guest-session']);
+    await expect.poll(() => [...calls].sort()).toEqual([newsCall, 'POST /api/guest-session']);
     session.release();
 
     const calendar = page.getByRole('region', { name: 'Календарь' });
@@ -176,11 +177,11 @@ test('создание требует валидного имени и ручн�
   let todayCompleted = false;
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
     const request = route.request();
-    const { pathname, searchParams } = new URL(request.url());
-    const call = `${request.method()} ${pathname}`;
+    const { pathname, search, searchParams } = new URL(request.url());
+    const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;
     if (call === 'POST /api/guest-session') {
       await route.fulfill({ status: 204 });
-    } else if (call === 'GET /api/news') {
+    } else if (call === newsCall) {
       await route.fulfill({ json: emptyNews });
     } else if (call === 'GET /api/profile') {
       await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
