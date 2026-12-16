@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { InterestCode, ProfileRead, ZodiacSign } from '../../shared/api/generated/types.gen';
 import { loadGuestProfile, ProfileApiError, saveGuestProfile } from '../../shared/api/profile';
+import { zodiacLabels } from '../../shared/lib/zodiac';
 import './profile.css';
 
 const interestLabels = {
@@ -13,21 +14,6 @@ const interestLabels = {
   health: 'Здоровье',
   world: 'Мир',
 } satisfies Record<InterestCode, string>;
-
-const zodiacLabels: Record<ZodiacSign, string> = {
-  aquarius: 'Водолей',
-  pisces: 'Рыбы',
-  aries: 'Овен',
-  taurus: 'Телец',
-  gemini: 'Близнецы',
-  cancer: 'Рак',
-  leo: 'Лев',
-  virgo: 'Дева',
-  libra: 'Весы',
-  scorpio: 'Скорпион',
-  sagittarius: 'Стрелец',
-  capricorn: 'Козерог',
-};
 
 function isInterest(code: string): code is InterestCode {
   return Object.hasOwn(interestLabels, code);
@@ -44,9 +30,19 @@ type SaveState =
   | { kind: 'idle' | 'saving' | 'saved' }
   | { kind: 'error'; message: string };
 
-type SavedInterestsProps = {
-  onSavedInterestsChange: (interests: readonly InterestCode[]) => void;
+export type SavedProfileState =
+  | { kind: 'loading' | 'missing' | 'unavailable' }
+  | { kind: 'ready'; interests: readonly InterestCode[]; zodiacSign: ZodiacSign };
+
+type ProfileTileProps = {
+  onSavedProfileChange: (state: SavedProfileState) => void;
 };
+
+function toSavedProfileState(profile: ProfileRead | null): SavedProfileState {
+  return profile === null ? { kind: 'missing' } : {
+    kind: 'ready', interests: profile.interests.filter(isInterest), zodiacSign: profile.zodiac_sign,
+  };
+}
 
 function saveErrorMessage(error: unknown): string {
   if (error instanceof ProfileApiError) {
@@ -60,7 +56,7 @@ function saveErrorMessage(error: unknown): string {
   return 'Не удалось сохранить профиль. Введённые данные не сброшены — попробуйте ещё раз.';
 }
 
-function ProfileForm({ initialProfile, onSavedInterestsChange }: SavedInterestsProps & { initialProfile: ProfileRead | null }) {
+function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps & { initialProfile: ProfileRead | null }) {
   const [birthDate, setBirthDate] = useState(initialProfile?.birth_date ?? '');
   const [interests, setInterests] = useState(() => initialProfile?.interests.filter(isInterest) ?? []);
   const [savedProfile, setSavedProfile] = useState(initialProfile);
@@ -78,7 +74,7 @@ function ProfileForm({ initialProfile, onSavedInterestsChange }: SavedInterestsP
     try {
       const profile = await saveGuestProfile({ birth_date: birthDate, interests });
       setSavedProfile(profile);
-      onSavedInterestsChange(profile.interests.filter(isInterest));
+      onSavedProfileChange(toSavedProfileState(profile));
       setSaveState({ kind: 'saved' });
     } catch (error) {
       setSaveState({ kind: 'error', message: saveErrorMessage(error) });
@@ -152,7 +148,7 @@ function ProfileForm({ initialProfile, onSavedInterestsChange }: SavedInterestsP
   );
 }
 
-export function ProfileTile({ onSavedInterestsChange }: SavedInterestsProps) {
+export function ProfileTile({ onSavedProfileChange }: ProfileTileProps) {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
 
@@ -162,7 +158,7 @@ export function ProfileTile({ onSavedInterestsChange }: SavedInterestsProps) {
       (profile) => {
         if (active) {
           setLoadState({ kind: 'ready', profile });
-          onSavedInterestsChange(profile?.interests.filter(isInterest) ?? []);
+          onSavedProfileChange(toSavedProfileState(profile));
         }
       },
       (error: unknown) => {
@@ -171,11 +167,12 @@ export function ProfileTile({ onSavedInterestsChange }: SavedInterestsProps) {
             ? 'Гостевая сессия недоступна. Проверьте, что браузер разрешает cookie для DaySpace, и обновите страницу.'
             : 'Не удалось загрузить профиль. Попробуйте ещё раз.';
           setLoadState({ kind: 'error', message });
+          onSavedProfileChange({ kind: 'unavailable' });
         }
       },
     );
     return () => { active = false; };
-  }, [loadAttempt, onSavedInterestsChange]);
+  }, [loadAttempt, onSavedProfileChange]);
 
   return (
     <section className="dashboard-tile dashboard-profile" aria-labelledby="profile-title">
@@ -188,6 +185,7 @@ export function ProfileTile({ onSavedInterestsChange }: SavedInterestsProps) {
           <p className="profile-error" role="alert">{loadState.message}</p>
           <button className="profile-button" type="button" onClick={() => {
             setLoadState({ kind: 'loading' });
+            onSavedProfileChange({ kind: 'loading' });
             setLoadAttempt((attempt) => attempt + 1);
           }}>
             Повторить загрузку
@@ -195,7 +193,7 @@ export function ProfileTile({ onSavedInterestsChange }: SavedInterestsProps) {
         </div>
       )}
       {loadState.kind === 'ready' && (
-        <ProfileForm initialProfile={loadState.profile} onSavedInterestsChange={onSavedInterestsChange} />
+        <ProfileForm initialProfile={loadState.profile} onSavedProfileChange={onSavedProfileChange} />
       )}
     </section>
   );

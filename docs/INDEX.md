@@ -10,6 +10,7 @@
 | Новости из RSS | `backend/app/api/news/`, `backend/tests/unit/test_news.py` | [Контракт новостей](areas/backend.md#новости-из-rss) |
 | Плитка «Новости» | `frontend/src/features/news/`, `frontend/src/shared/api/news.ts`, `frontend/tests/browser/news.spec.ts` | [Решения по лентам и подборке](decisions.md#общий-реестр-лент-новостей) |
 | Кабинет DaySpace | `frontend/src/pages/dashboard/`, `frontend/src/features/`, `frontend/src/shared/api/` | [Гостевая сессия и выбранный день](decisions.md#одна-гостевая-сессия-и-один-выбранный-день-в-кабинете) |
+| Плитка «На этот день» | `frontend/src/features/daily/`, `frontend/tests/browser/daily.spec.ts` | [Развлекательные тексты для выбранного дня](decisions.md#развлекательные-тексты-для-выбранного-дня) |
 | Каркас frontend | `frontend/src/`, `frontend/Dockerfile`, `frontend/vite.config.ts`, `backend/docker-compose.yml` | [Сборка и раздача frontend](decisions.md#сборка-и-раздача-frontend) |
 | Типы frontend из OpenAPI | `frontend/scripts/generate-api-types.mjs`, `frontend/src/shared/api/generated/` | [Генерация типов API](../frontend/AGENTS.md#генерация-типов-api) |
 | Браузерные проверки frontend: заглушки и E2E | `frontend/scripts/run_playwright.py`, `frontend/Dockerfile.playwright`, `backend/compose.playwright.yml` | [Браузерные тесты](../frontend/AGENTS.md#браузерные-тесты) |

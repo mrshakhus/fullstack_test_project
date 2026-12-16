@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
+import { DailyTile } from '../../features/daily/DailyTile';
 import { HabitsTile } from '../../features/habits/HabitsTile';
 import { NewsTile } from '../../features/news/NewsTile';
-import { ProfileTile } from '../../features/profile/ProfileTile';
-import type { InterestCode } from '../../shared/api/generated/types.gen';
+import { ProfileTile, type SavedProfileState } from '../../features/profile/ProfileTile';
 import { openGuestSession } from '../../shared/api/guest-session';
 import { firstDay, lastDay, localToday, shiftDay } from '../../shared/lib/calendar-date';
 import './dashboard.css';
@@ -13,7 +13,7 @@ export function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState(localToday);
   const [session, setSession] = useState<SessionState>('loading');
   const [sessionAttempt, setSessionAttempt] = useState(0);
-  const [savedInterests, setSavedInterests] = useState<readonly InterestCode[]>([]);
+  const [savedProfile, setSavedProfile] = useState<SavedProfileState>({ kind: 'loading' });
 
   useEffect(() => {
     let active = true;
@@ -46,11 +46,11 @@ export function DashboardPage() {
       )}
 
       <div className="dashboard-grid">
-        {session === 'ready' && <ProfileTile onSavedInterestsChange={setSavedInterests} />}
+        {session === 'ready' && <ProfileTile onSavedProfileChange={setSavedProfile} />}
 
         <section className="dashboard-tile" aria-labelledby="calendar-title">
           <h2 id="calendar-title">Календарь</h2>
-          <p className="dashboard-note">Выберите день для отметок привычек.</p>
+          <p className="dashboard-note">Выберите день для отметок привычек, установки и гороскопа.</p>
           <label className="dashboard-label" htmlFor="selected-date">Выбранная дата</label>
           <input className="dashboard-input" id="selected-date" type="date" min={firstDay} max={lastDay}
             value={selectedDate} onChange={(event) => {
@@ -67,7 +67,8 @@ export function DashboardPage() {
         </section>
 
         {session === 'ready' && <HabitsTile selectedDate={selectedDate} />}
-        <NewsTile savedInterests={savedInterests} />
+        <DailyTile selectedDate={selectedDate} profile={session === 'error' ? { kind: 'unavailable' } : savedProfile} />
+        <NewsTile savedInterests={savedProfile.kind === 'ready' ? savedProfile.interests : []} />
       </div>
     </main>
   );
