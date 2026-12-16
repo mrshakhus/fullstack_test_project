@@ -27,10 +27,11 @@ export function DashboardPage() {
   return (
     <main className="dashboard">
       <header className="dashboard-header">
-        <p className="dashboard-brand">DaySpace</p>
-        <h1>Мой день</h1>
+        <h1 className="dashboard-brand">DaySpace</h1>
         <p>Выбирайте день, отмечайте привычки и возвращайтесь к своей истории.</p>
       </header>
+
+      <DailyTile selectedDate={selectedDate} profile={session === 'error' ? { kind: 'unavailable' } : savedProfile} />
 
       {session === 'loading' && <p role="status">Открываем гостевую сессию…</p>}
       {session === 'error' && (
@@ -67,7 +68,6 @@ export function DashboardPage() {
         </section>
 
         {session === 'ready' && <HabitsTile selectedDate={selectedDate} />}
-        <DailyTile selectedDate={selectedDate} profile={session === 'error' ? { kind: 'unavailable' } : savedProfile} />
         <NewsTile savedInterests={savedProfile.kind === 'ready' ? savedProfile.interests : []} />
       </div>
     </main>

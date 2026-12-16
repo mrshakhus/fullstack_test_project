@@ -47,13 +47,14 @@ for (const width of [320, 1280]) {
     const calls = await stubApi(page, (route) => route.fulfill({ status: 404 }));
     await page.goto('/');
 
-    const tile = page.getByRole('region', { name: 'На этот день' });
+    const tile = page.getByRole('region', { name: 'Развлекательные тексты' });
     const affirmation = tile.getByRole('region', { name: 'Установка дня' });
     const horoscope = tile.getByRole('region', { name: 'Гороскоп' });
     const day = page.getByLabel('Выбранная дата');
     const date = tile.getByRole('time');
     await expect(date).toHaveText('1 февраля 2026 г.');
-    await expect(tile.getByText('Для развлечения')).toBeVisible();
+    await expect(tile.getByText('На этот день', { exact: true })).toHaveCount(0);
+    await expect(tile.getByText('Для развлечения', { exact: true })).toHaveCount(0);
     await expect(horoscope.getByText('Сохраните дату рождения в гостевом профиле.')).toBeVisible();
     const februaryText = await affirmation.getByRole('paragraph').innerText();
 
@@ -72,16 +73,27 @@ for (const width of [320, 1280]) {
     await day.fill('2027-01-01');
     await expect(affirmation.getByRole('paragraph')).toHaveText(decemberText);
 
+    const heading = page.getByRole('heading', { name: 'DaySpace', exact: true, level: 1 });
+    await expect(heading).toBeVisible();
+    await expect(heading).toHaveCSS('font-size', width === 320 ? '28px' : '36px');
+    await expect(page.getByText('Мой день', { exact: true })).toHaveCount(0);
+    const header = page.locator('header').filter({ has: heading });
+    const profile = page.getByRole('region', { name: 'Гостевой профиль' });
     const calendar = page.getByRole('region', { name: 'Календарь' });
     const habits = page.getByRole('region', { name: 'Привычки' });
     const news = page.getByRole('region', { name: 'Новости' });
-    const boxes = await Promise.all([calendar, habits, tile, news, affirmation, horoscope].map((node) => node.boundingBox()));
-    const [calendarBox, habitsBox, dailyBox, newsBox, affirmationBox, horoscopeBox] = boxes;
-    if (!calendarBox || !habitsBox || !dailyBox || !newsBox || !affirmationBox || !horoscopeBox) {
+    const boxes = await Promise.all(
+      [header, tile, profile, calendar, habits, news, affirmation, horoscope].map((node) => node.boundingBox()),
+    );
+    const [headerBox, dailyBox, profileBox, calendarBox, habitsBox, newsBox, affirmationBox, horoscopeBox] = boxes;
+    if (!headerBox || !dailyBox || !profileBox || !calendarBox || !habitsBox || !newsBox || !affirmationBox || !horoscopeBox) {
       throw new Error('Плитки не отображаются');
     }
-    expect(dailyBox.y).toBeGreaterThan(Math.max(calendarBox.y + calendarBox.height, habitsBox.y + habitsBox.height));
-    expect(newsBox.y).toBeGreaterThan(dailyBox.y + dailyBox.height);
+    expect(headerBox.y + await page.evaluate(() => window.scrollY)).toBeLessThanOrEqual(width === 320 ? 10 : 20);
+    expect(dailyBox.y).toBeGreaterThan(headerBox.y + headerBox.height);
+    expect(profileBox.y).toBeGreaterThan(dailyBox.y + dailyBox.height);
+    expect(calendarBox.y).toBeGreaterThan(profileBox.y + profileBox.height);
+    expect(newsBox.y).toBeGreaterThan(Math.max(calendarBox.y + calendarBox.height, habitsBox.y + habitsBox.height));
     expect(dailyBox.width).toBeCloseTo(newsBox.width, 0);
     if (width === 320) expect(horoscopeBox.y).toBeGreaterThan(affirmationBox.y + affirmationBox.height);
     else {
@@ -115,7 +127,7 @@ test('гороскоп меняется по дате и только после
   const profile = page.getByRole('region', { name: 'Гостевой профиль' });
   const birthDate = profile.getByLabel('Дата рождения');
   const save = profile.getByRole('button', { name: 'Сохранить профиль' });
-  const tile = page.getByRole('region', { name: 'На этот день' });
+  const tile = page.getByRole('region', { name: 'Развлекательные тексты' });
   const horoscope = tile.getByRole('region', { name: 'Гороскоп' });
   const day = page.getByLabel('Выбранная дата');
   const date = tile.getByRole('time');
@@ -123,10 +135,14 @@ test('гороскоп меняется по дате и только после
   await birthDate.fill(taurusProfile.birth_date);
   await expect(horoscope.getByText('Сохраните дату рождения в гостевом профиле.')).toBeVisible();
   await save.click();
-  await expect(horoscope.getByText('Телец', { exact: true })).toBeVisible();
+  const message = horoscope.getByRole('paragraph');
+  const sign = message.getByText('Телец', { exact: true });
+  await expect(message).toHaveText(/^Телец — \S/);
+  await expect(sign).toHaveCSS('font-weight', '650');
+  await expect(sign).toHaveCSS('color', 'rgb(22, 70, 50)');
   await expect(date).toHaveAttribute('datetime', '2026-02-02');
   const mondayText = await horoscope.innerText();
-  const taurusMessage = await horoscope.getByRole('paragraph').last().innerText();
+  const taurusMessage = (await message.innerText()).replace(/^Телец — /, '');
   await day.fill('2026-02-03');
   await expect(horoscope).not.toHaveText(mondayText, { useInnerText: true });
   const tuesdayText = await horoscope.innerText();
@@ -141,8 +157,8 @@ test('гороскоп меняется по дате и только после
   await expect(profile.getByRole('alert')).toContainText('Не удалось сохранить профиль');
   await expect(horoscope).toHaveText(mondayText, { useInnerText: true });
   await save.click();
-  await expect(horoscope.getByText('Овен', { exact: true })).toBeVisible();
-  await expect(horoscope.getByRole('paragraph').last()).not.toHaveText(taurusMessage);
+  await expect(message).toHaveText(/^Овен — \S/);
+  await expect(message).not.toContainText(taurusMessage);
   await expect(date).toHaveAttribute('datetime', '2026-02-02');
   const ariesText = await horoscope.innerText();
 
@@ -168,7 +184,7 @@ test('установка видна во время загрузки профи�
   });
   await page.goto('/');
 
-  const tile = page.getByRole('region', { name: 'На этот день' });
+  const tile = page.getByRole('region', { name: 'Развлекательные тексты' });
   const affirmation = tile.getByRole('region', { name: 'Установка дня' });
   const horoscope = tile.getByRole('region', { name: 'Гороскоп' });
   await expect(affirmation.getByRole('paragraph')).not.toBeEmpty();
@@ -186,7 +202,7 @@ test('сбой гостевой сессии не мешает установк�
   const calls = await stubApi(page, (route) => route.abort(), 500);
   await page.goto('/');
 
-  const tile = page.getByRole('region', { name: 'На этот день' });
+  const tile = page.getByRole('region', { name: 'Развлекательные тексты' });
   await expect(page.getByRole('alert')).toHaveText('Не удалось открыть гостевую сессию.');
   await expect(tile.getByText('Гороскоп недоступен: не удалось загрузить профиль.')).toBeVisible();
   const affirmation = tile.getByRole('region', { name: 'Установка дня' }).getByRole('paragraph');
