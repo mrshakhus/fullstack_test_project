@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -38,10 +38,18 @@ class Settings(BaseSettings):
 
 
 class ApiSettings(Settings):
-    """Конфигурация API с обязательным ключом подписи гостевых сессий."""
+    """Конфигурация API: обязательный ключ гостевой сессии и необязательный ключ Groq."""
 
     guest_session_secret: SecretStr = Field(min_length=32)
     guest_session_secure: bool = True
+    groq_api_key: SecretStr | None = None
+
+    @field_validator("groq_api_key")
+    @classmethod
+    def empty_groq_key_is_unset(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not value.get_secret_value().strip():
+            return None
+        return value
 
     @property
     def guest_session_key(self) -> bytes:

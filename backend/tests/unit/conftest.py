@@ -7,10 +7,10 @@ from app.config.base import Settings
 
 
 @pytest.fixture(autouse=True)
-def isolated_database_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Изолирует настройки БД и гостевых сессий на время unit-теста."""
+def isolated_settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Изолирует настройки БД, гостевых сессий и Groq на время unit-теста."""
     for name in tuple(os.environ):
-        if name.upper().startswith(("POSTGRES_", "TEST_POSTGRES_", "GUEST_SESSION_")):
+        if name.upper().startswith(("POSTGRES_", "TEST_POSTGRES_", "GUEST_SESSION_", "GROQ_")):
             monkeypatch.delenv(name)
 
 

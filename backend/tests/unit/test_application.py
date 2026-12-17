@@ -87,6 +87,32 @@ def test_api_settings_reject_invalid_signing_keys(
     assert [item["loc"] for item in error.value.errors()] == [("guest_session_secret",)]
 
 
+@pytest.mark.parametrize("value", [None, "", "  "], ids=["unset", "empty", "blank"])
+def test_api_settings_allow_no_groq_key(
+    api_settings: ApiSettings, monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    """API принимает отсутствующий или пустой ключ Groq как отсутствие настройки."""
+    if value is not None:
+        monkeypatch.setenv("GROQ_API_KEY", value)
+
+    settings = ApiSettings.model_validate(api_settings.model_dump(exclude={"groq_api_key"}))
+
+    assert settings.groq_api_key is None
+
+
+def test_api_settings_read_and_mask_groq_key(
+    api_settings: ApiSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Заданный в окружении ключ Groq загружается как секрет и не раскрывается в repr."""
+    key = "synthetic-groq-key-only-for-unit-tests"
+    monkeypatch.setenv("GROQ_API_KEY", key)
+
+    settings = ApiSettings.model_validate(api_settings.model_dump(exclude={"groq_api_key"}))
+
+    assert settings.groq_api_key == SecretStr(key)
+    assert key not in repr(settings)
+
+
 @pytest.mark.parametrize("explicit_settings", [True, False], ids=["explicit", "loaded"])
 async def test_lifespan_uses_selected_settings(
     explicit_settings: bool,
