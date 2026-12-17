@@ -18,6 +18,7 @@ export function DailyTile({ selectedDate, profile }: DailyTileProps) {
     <section className="dashboard-tile dashboard-daily" aria-label="Развлекательные тексты">
       <p className="daily-meta">
         <time dateTime={selectedDate}>{displayDay(selectedDate)}</time>
+        <span>Для развлечения</span>
       </p>
 
       <div className="daily-grid">

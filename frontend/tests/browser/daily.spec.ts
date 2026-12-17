@@ -54,7 +54,7 @@ for (const width of [320, 1280]) {
     const date = tile.getByRole('time');
     await expect(date).toHaveText('1 февраля 2026 г.');
     await expect(tile.getByText('На этот день', { exact: true })).toHaveCount(0);
-    await expect(tile.getByText('Для развлечения', { exact: true })).toHaveCount(0);
+    await expect(tile.getByText('Для развлечения', { exact: true })).toBeVisible();
     await expect(horoscope.getByText('Сохраните дату рождения в гостевом профиле.')).toBeVisible();
     const februaryText = await affirmation.getByRole('paragraph').innerText();
 
