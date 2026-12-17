@@ -4,6 +4,7 @@ import { DiceTile } from '../../features/dice/DiceTile';
 import { HabitsTile } from '../../features/habits/HabitsTile';
 import { NewsTile } from '../../features/news/NewsTile';
 import { ProfileTile, type SavedProfileState } from '../../features/profile/ProfileTile';
+import { TarotTile } from '../../features/tarot/TarotTile';
 import { openGuestSession } from '../../shared/api/guest-session';
 import { firstDay, lastDay, localToday, shiftDay } from '../../shared/lib/calendar-date';
 import './dashboard.css';
@@ -52,7 +53,7 @@ export function DashboardPage() {
 
         <section className="dashboard-tile" aria-labelledby="calendar-title">
           <h2 id="calendar-title">Календарь</h2>
-          <p className="dashboard-note">Выберите день для отметок привычек, установки и гороскопа.</p>
+          <p className="dashboard-note">Выберите день для отметок привычек, установки, гороскопа, кубика и Таро.</p>
           <label className="dashboard-label" htmlFor="selected-date">Выбранная дата</label>
           <input className="dashboard-input" id="selected-date" type="date" min={firstDay} max={lastDay}
             value={selectedDate} onChange={(event) => {
@@ -69,7 +70,10 @@ export function DashboardPage() {
         </section>
 
         {session === 'ready' && <HabitsTile selectedDate={selectedDate} />}
-        <DiceTile selectedDate={selectedDate} />
+        <div className="dashboard-games">
+          <DiceTile selectedDate={selectedDate} />
+          <TarotTile selectedDate={selectedDate} />
+        </div>
         <NewsTile savedInterests={savedProfile.kind === 'ready' ? savedProfile.interests : []} />
       </div>
     </main>

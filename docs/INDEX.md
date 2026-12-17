@@ -12,6 +12,7 @@
 | Кабинет DaySpace | `frontend/src/pages/dashboard/`, `frontend/src/features/`, `frontend/src/shared/api/` | [Гостевая сессия и выбранный день](decisions.md#одна-гостевая-сессия-и-один-выбранный-день-в-кабинете) |
 | Установка дня и гороскоп | `frontend/src/features/daily/`, `frontend/tests/browser/daily.spec.ts` | [Развлекательные тексты для выбранного дня](decisions.md#развлекательные-тексты-для-выбранного-дня) |
 | Кубик | `frontend/src/features/dice/`, `frontend/tests/browser/dice.spec.ts` | [Виртуальный кубик](decisions.md#виртуальный-кубик) |
+| Таро и раскладка игр | `frontend/src/features/tarot/`, `frontend/src/pages/dashboard/`, `frontend/tests/browser/tarot.spec.ts` | [Таро и ряд игр](decisions.md#таро-и-ряд-игр) |
 | Каркас frontend | `frontend/src/`, `frontend/Dockerfile`, `frontend/vite.config.ts`, `backend/docker-compose.yml` | [Сборка и раздача frontend](decisions.md#сборка-и-раздача-frontend) |
 | Типы frontend из OpenAPI | `frontend/scripts/generate-api-types.mjs`, `frontend/src/shared/api/generated/` | [Генерация типов API](../frontend/AGENTS.md#генерация-типов-api) |
 | Браузерные проверки frontend: заглушки и E2E | `frontend/scripts/run_playwright.py`, `frontend/Dockerfile.playwright`, `backend/compose.playwright.yml` | [Браузерные тесты](../frontend/AGENTS.md#браузерные-тесты) |

@@ -68,7 +68,7 @@ export function DiceTile({ selectedDate }: { selectedDate: string }) {
   }
 
   return (
-    <section className="dashboard-tile dashboard-dice" aria-labelledby="dice-title">
+    <section className="dashboard-tile" aria-labelledby="dice-title">
       <h2 id="dice-title">Кубик</h2>
       <p className="dashboard-note">Выбранный день: <time dateTime={selectedDate}>{displayDay(selectedDate)}</time></p>
       <div className="dice-controls">

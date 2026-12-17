@@ -1,0 +1,66 @@
+.tarot-hand {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+  max-inline-size: 16rem;
+}
+
+.tarot-back,
+.tarot-symbol {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  aspect-ratio: 3 / 4;
+  border: 1px solid #5b4278;
+  border-radius: 0.625rem;
+}
+
+.tarot-back {
+  padding: 0.375rem;
+  color: #ffe4a8;
+  background: #422e5e;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tarot-back:hover {
+  background: #5b4278;
+}
+
+.tarot-back span {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  justify-self: stretch;
+  border: 1px solid #b9a2d4;
+  border-radius: 0.375rem;
+  font-size: 1.75rem;
+}
+
+.tarot-result {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid #ded0eb;
+  border-radius: 0.625rem;
+  background: #f7f2fb;
+}
+
+.tarot-symbol {
+  flex: none;
+  inline-size: 3rem;
+  color: #422e5e;
+  background: #fff;
+  font-size: 1.75rem;
+}
+
+.tarot-result h3,
+.tarot-result p {
+  margin: 0;
+}
+
+.tarot-warning {
+  margin: 0.625rem 0 0;
+  color: #684715;
+}

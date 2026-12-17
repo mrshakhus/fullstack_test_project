@@ -110,18 +110,29 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
     const calendar = page.getByRole('region', { name: 'Календарь' });
     const habits = page.getByRole('region', { name: 'Привычки' });
     const dice = page.getByRole('region', { name: 'Кубик' });
+    const tarot = page.getByRole('region', { name: 'Таро' });
     await expect(habits.getByText('Пока нет привычек', { exact: false })).toBeVisible();
     const calendarBox = await calendar.boundingBox();
     const habitsBox = await habits.boundingBox();
     const diceBox = await dice.boundingBox();
+    const tarotBox = await tarot.boundingBox();
     const newsBox = await tile.boundingBox();
-    if (!calendarBox || !habitsBox || !diceBox || !newsBox) throw new Error('Плитка не отображается');
+    if (!calendarBox || !habitsBox || !diceBox || !tarotBox || !newsBox) throw new Error('Плитка не отображается');
     expect(diceBox.y).toBeGreaterThan(Math.max(calendarBox.y + calendarBox.height, habitsBox.y + habitsBox.height));
-    expect(newsBox.y).toBeGreaterThan(diceBox.y + diceBox.height);
+    expect(newsBox.y).toBeGreaterThan(Math.max(diceBox.y + diceBox.height, tarotBox.y + tarotBox.height));
     expect(newsBox.x).toBeCloseTo(calendarBox.x, 0);
     expect(newsBox.x + newsBox.width).toBeCloseTo(habitsBox.x + habitsBox.width, 0);
-    if (width === 320) expect(newsBox.width).toBeCloseTo(calendarBox.width, 0);
-    else expect(newsBox.width).toBeGreaterThan(calendarBox.width + habitsBox.width);
+    expect(diceBox.x).toBeCloseTo(newsBox.x, 0);
+    expect(tarotBox.x + tarotBox.width).toBeCloseTo(newsBox.x + newsBox.width, 0);
+    if (width === 320) {
+      expect(newsBox.width).toBeCloseTo(calendarBox.width, 0);
+      expect(tarotBox.y).toBeGreaterThan(diceBox.y + diceBox.height);
+      expect(tarotBox.x).toBeCloseTo(diceBox.x, 0);
+    } else {
+      expect(newsBox.width).toBeGreaterThan(calendarBox.width + habitsBox.width);
+      expect(tarotBox.y).toBeCloseTo(diceBox.y, 0);
+      expect(tarotBox.x).toBeGreaterThan(diceBox.x + diceBox.width);
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
     const positions = await cards.evaluateAll((elements) => elements.map((element) => {
@@ -150,6 +161,12 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
     const roll = dice.getByRole('button', { name: 'Бросить кубик' });
     await expect(roll).toBeFocused();
     await expect(roll).toHaveCSS('outline-style', 'solid');
+    for (const number of [1, 2, 3]) {
+      await page.keyboard.press('Tab');
+      const card = tarot.getByRole('button', { name: `Открыть карту ${number}` });
+      await expect(card).toBeFocused();
+      await expect(card).toHaveCSS('outline-style', 'solid');
+    }
     await page.keyboard.press('Tab');
     await expect(links.first()).toBeFocused();
     await expect(links.first()).toHaveCSS('outline-style', 'solid');
