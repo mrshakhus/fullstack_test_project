@@ -52,6 +52,7 @@ body {
   }
 
   .dashboard-profile,
+  .dashboard-dice,
   .dashboard-news {
     grid-column: 1 / -1;
   }

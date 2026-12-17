@@ -109,12 +109,15 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
 
     const calendar = page.getByRole('region', { name: 'Календарь' });
     const habits = page.getByRole('region', { name: 'Привычки' });
+    const dice = page.getByRole('region', { name: 'Кубик' });
     await expect(habits.getByText('Пока нет привычек', { exact: false })).toBeVisible();
     const calendarBox = await calendar.boundingBox();
     const habitsBox = await habits.boundingBox();
+    const diceBox = await dice.boundingBox();
     const newsBox = await tile.boundingBox();
-    if (!calendarBox || !habitsBox || !newsBox) throw new Error('Плитка не отображается');
-    expect(newsBox.y).toBeGreaterThan(Math.max(calendarBox.y + calendarBox.height, habitsBox.y + habitsBox.height));
+    if (!calendarBox || !habitsBox || !diceBox || !newsBox) throw new Error('Плитка не отображается');
+    expect(diceBox.y).toBeGreaterThan(Math.max(calendarBox.y + calendarBox.height, habitsBox.y + habitsBox.height));
+    expect(newsBox.y).toBeGreaterThan(diceBox.y + diceBox.height);
     expect(newsBox.x).toBeCloseTo(calendarBox.x, 0);
     expect(newsBox.x + newsBox.width).toBeCloseTo(habitsBox.x + habitsBox.width, 0);
     if (width === 320) expect(newsBox.width).toBeCloseTo(calendarBox.width, 0);
@@ -144,6 +147,10 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
     expect(requests).toEqual([newsCandidatesPath]);
 
     await habits.getByRole('button', { name: 'Добавить привычку' }).press('Tab');
+    const roll = dice.getByRole('button', { name: 'Бросить кубик' });
+    await expect(roll).toBeFocused();
+    await expect(roll).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Tab');
     await expect(links.first()).toBeFocused();
     await expect(links.first()).toHaveCSS('outline-style', 'solid');
     for (let index = 1; index < layoutItems.length; index += 1) {

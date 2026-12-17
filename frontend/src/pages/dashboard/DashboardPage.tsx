@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DailyTile } from '../../features/daily/DailyTile';
+import { DiceTile } from '../../features/dice/DiceTile';
 import { HabitsTile } from '../../features/habits/HabitsTile';
 import { NewsTile } from '../../features/news/NewsTile';
 import { ProfileTile, type SavedProfileState } from '../../features/profile/ProfileTile';
@@ -68,6 +69,7 @@ export function DashboardPage() {
         </section>
 
         {session === 'ready' && <HabitsTile selectedDate={selectedDate} />}
+        <DiceTile selectedDate={selectedDate} />
         <NewsTile savedInterests={savedProfile.kind === 'ready' ? savedProfile.interests : []} />
       </div>
     </main>
