@@ -58,6 +58,20 @@ DaySpace показывает до 20 карточек из лент ScienceDail
 При сбое отдельной ленты плитка показывает новости из доступных лент и называет недоступные.
 Если подборка не загрузилась, нажмите «Повторить»; подставных новостей нет.
 
+**Cloudflare Workers AI.** Пока обе переменные нужны только для ручной проверки. Когда DaySpace
+перейдёт на разметку новостей через Cloudflare, обе переменные станут обязательными.
+
+1. В [панели Cloudflare](https://dash.cloudflare.com/?to=/:account/ai/workers-ai) откройте **Workers AI → REST API**.
+2. Нажмите **Create a Workers AI API Token**, затем **Create API Token** и скопируйте токен.
+   Если создаёте токен вручную, дайте ему права **Workers AI: Read** и **Workers AI: Edit**
+   только для нужного аккаунта.
+3. На той же странице скопируйте **Account ID** и заполните `backend/.env`:
+
+   ```dotenv
+   CLOUDFLARE_API_TOKEN=<токен>
+   CLOUDFLARE_ACCOUNT_ID=<Account ID>
+   ```
+
 ## Подробнее
 
 [Браузерные тесты](frontend/AGENTS.md#браузерные-тесты) · [Проверки backend](backend/AGENTS.md#проверки-backend) ·
