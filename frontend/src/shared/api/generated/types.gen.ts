@@ -154,7 +154,7 @@ export type NewsRead = {
     feeds: Array<NewsFeed>;
 };
 
-export type NewsTopic = 'science' | 'health' | 'technology';
+export type NewsTopic = 'science' | 'health' | 'technology' | 'environment' | 'society';
 
 /**
  * NewsView

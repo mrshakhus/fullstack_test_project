@@ -9,7 +9,7 @@ import { apiRequest } from './request';
 
 const path: ListNewsApiNewsGetData['url'] = '/api/news';
 const query = { view: 'candidates' } satisfies NonNullable<ListNewsApiNewsGetData['query']>;
-const maxCandidates = 60;
+const maxCandidates = 120;
 const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 export type NewsResult =
@@ -25,7 +25,8 @@ function isText(value: unknown): value is string {
 }
 
 function isTopic(value: unknown): value is NewsTopic {
-  return value === 'science' || value === 'health' || value === 'technology';
+  return value === 'science' || value === 'health' || value === 'technology'
+    || value === 'environment' || value === 'society';
 }
 
 function isPublishedAt(value: unknown): value is string {

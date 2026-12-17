@@ -1,6 +1,5 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable, Coroutine
-from dataclasses import replace
 from xml.sax.saxutils import escape
 
 import httpx
@@ -13,6 +12,9 @@ from app.main import create_app
 
 _SCIENCE = "https://www.sciencedaily.com/rss/top/science.xml"
 _HEALTH = "https://www.sciencedaily.com/rss/top/health.xml"
+_TECHNOLOGY = "https://www.sciencedaily.com/rss/top/technology.xml"
+_ENVIRONMENT = "https://www.sciencedaily.com/rss/top/environment.xml"
+_SOCIETY = "https://www.sciencedaily.com/rss/top/society.xml"
 _NASA = "https://www.nasa.gov/technology/feed/"
 _SCIENCEDAILY_RELEASES = "https://www.sciencedaily.com/releases/"
 
@@ -21,21 +23,27 @@ def _feed_statuses(
     *,
     science: FeedStatus = FeedStatus.OK,
     health: FeedStatus = FeedStatus.OK,
+    technology: FeedStatus = FeedStatus.OK,
+    environment: FeedStatus = FeedStatus.OK,
+    society: FeedStatus = FeedStatus.OK,
     nasa: FeedStatus = FeedStatus.OK,
 ) -> list[dict[str, str]]:
     return [
-        {
-            "id": "sciencedaily-science",
-            "source": "Science Daily",
-            "topic": "science",
-            "status": science.value,
-        },
-        {
-            "id": "sciencedaily-health",
-            "source": "Science Daily",
-            "topic": "health",
-            "status": health.value,
-        },
+        *(
+            {
+                "id": f"sciencedaily-{topic}",
+                "source": "Science Daily",
+                "topic": topic,
+                "status": status.value,
+            }
+            for topic, status in (
+                ("science", science),
+                ("health", health),
+                ("technology", technology),
+                ("environment", environment),
+                ("society", society),
+            )
+        ),
         {"id": "nasa-technology", "source": "NASA", "topic": "technology", "status": nasa.value},
     ]
 
@@ -88,7 +96,7 @@ def stub_rss(monkeypatch: pytest.MonkeyPatch) -> StubRss:
     ) -> httpx.Response:
         assert rss_transport is not None, "RSS request without a stub"
         assert request.method == "GET"
-        assert str(request.url) in {_SCIENCE, _HEALTH, _NASA}
+        assert str(request.url) in {_SCIENCE, _HEALTH, _TECHNOLOGY, _ENVIRONMENT, _SOCIETY, _NASA}
         assert "cookie" not in request.headers
         assert "authorization" not in request.headers
         return await rss_transport.handle_async_request(request)
@@ -114,9 +122,9 @@ async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
 ) -> None:
     """Проверяет параллельную загрузку и формат ответа с объединённой статьёй.
 
-    Заглушки не отвечают, пока не начнутся все три запроса: последовательная загрузка
-    не пройдёт этот барьер. Одна ссылка есть в двух лентах ScienceDaily; в ответе `200`
-    без кэширования статья должна появиться один раз с обеими рубриками. Проверяем также
+    Заглушки не отвечают, пока не начнутся все шесть запросов: последовательная загрузка
+    не пройдёт этот барьер. Одна ссылка есть в трёх лентах ScienceDaily; в ответе `200`
+    без кэширования статья должна появиться один раз со всеми рубриками. Проверяем также
     порядок по свежести, перевод дат в UTC и сохранение спецсимволов в заголовке.
     """
     shared = _rss_item_xml("Research & <example>")
@@ -131,6 +139,9 @@ async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
     rss_xml_by_url = {
         _SCIENCE: _rss_feed_xml(shared),
         _HEALTH: _rss_feed_xml(shared, newer),
+        _TECHNOLOGY: _rss_feed_xml(),
+        _ENVIRONMENT: _rss_feed_xml(shared),
+        _SOCIETY: _rss_feed_xml(),
         _NASA: _rss_feed_xml(nasa),
     }
     seen: set[str] = set()
@@ -140,7 +151,7 @@ async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
         url = str(request.url)
         assert url not in seen
         seen.add(url)
-        if seen == {_SCIENCE, _HEALTH, _NASA}:
+        if seen == rss_xml_by_url.keys():
             all_started.set()
         await all_started.wait()
         return httpx.Response(200, content=rss_xml_by_url[url])
@@ -172,7 +183,7 @@ async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
                 "url": f"{_SCIENCEDAILY_RELEASES}sample.htm",
                 "source": "Science Daily",
                 "published_at": "2026-12-12T13:10:49Z",
-                "topics": ["science", "health"],
+                "topics": ["science", "health", "environment"],
             },
         ],
         "feeds": _feed_statuses(),
@@ -201,6 +212,9 @@ async def test_news_sorts_before_limiting_and_does_not_count_duplicates(
     rss_responses_by_url = {
         _SCIENCE: httpx.Response(200, content=_rss_feed_xml(*items[:19])),
         _HEALTH: httpx.Response(200, content=_rss_feed_xml(*items[17:])),
+        _TECHNOLOGY: httpx.Response(200, content=_rss_feed_xml()),
+        _ENVIRONMENT: httpx.Response(200, content=_rss_feed_xml()),
+        _SOCIETY: httpx.Response(200, content=_rss_feed_xml()),
         _NASA: httpx.Response(200, content=_rss_feed_xml()),
     }
 
@@ -222,7 +236,7 @@ async def test_news_candidates_keep_older_feeds_and_limit_unique_items_per_feed(
     """Режим кандидатов сохраняет до 20 уникальных статей из каждой ленты.
 
     В каждой ленте есть 21 уникальная статья, причём все статьи NASA старше остальных.
-    Ожидаем 60 кандидатов с NASA, тогда как обычный топ-20 содержит только статьи «Науки».
+    Ожидаем 120 кандидатов с NASA, тогда как обычный топ-20 содержит только статьи «Науки».
     Повтор внутри «Науки» не должен занять место, а старая копия из «Здоровья» за пределами
     её топ-20 всё равно добавляет свою рубрику к общей статье.
     """
@@ -239,7 +253,10 @@ async def test_news_candidates_keep_older_feeds_and_limit_unique_items_per_feed(
 
     science_items = make_feed_items("Science", f"{_SCIENCEDAILY_RELEASES}science-", 10)
     health_items = make_feed_items("Health", f"{_SCIENCEDAILY_RELEASES}health-", 9)
-    nasa_items = make_feed_items("NASA", "https://www.nasa.gov/technology/", 8)
+    tech_items = make_feed_items("Technology", f"{_SCIENCEDAILY_RELEASES}tech-", 8)
+    environment_items = make_feed_items("Environment", f"{_SCIENCEDAILY_RELEASES}env-", 7)
+    society_items = make_feed_items("Society", f"{_SCIENCEDAILY_RELEASES}soc-", 6)
+    nasa_items = make_feed_items("NASA", "https://www.nasa.gov/technology/", 4)
     repeated_science_item = science_items[-1]
     older_health_copy = _rss_item_xml(
         "Older copy", f"{_SCIENCEDAILY_RELEASES}science-20", "Sat, 12 Dec 2026 07:00:00 +0000"
@@ -247,6 +264,9 @@ async def test_news_candidates_keep_older_feeds_and_limit_unique_items_per_feed(
     rss_responses_by_url = {
         _SCIENCE: httpx.Response(200, content=_rss_feed_xml(repeated_science_item, *science_items)),
         _HEALTH: httpx.Response(200, content=_rss_feed_xml(older_health_copy, *health_items)),
+        _TECHNOLOGY: httpx.Response(200, content=_rss_feed_xml(*tech_items)),
+        _ENVIRONMENT: httpx.Response(200, content=_rss_feed_xml(*environment_items)),
+        _SOCIETY: httpx.Response(200, content=_rss_feed_xml(*society_items)),
         _NASA: httpx.Response(200, content=_rss_feed_xml(*nasa_items)),
     }
     respond_with_rss = _make_rss_response_handler(rss_responses_by_url)
@@ -266,7 +286,9 @@ async def test_news_candidates_keep_older_feeds_and_limit_unique_items_per_feed(
     assert payload["feeds"] == _feed_statuses()
     candidate_items = payload["items"]
     assert [item["title"] for item in candidate_items] == [
-        f"{label} {i}" for label in ("Science", "Health", "NASA") for i in range(20, 0, -1)
+        f"{label} {i}"
+        for label in ("Science", "Health", "Technology", "Environment", "Society", "NASA")
+        for i in range(20, 0, -1)
     ]
     assert candidate_items[0]["topics"] == ["science", "health"]
 
@@ -318,6 +340,9 @@ async def test_news_skips_invalid_records_without_marking_the_feed_unavailable(
     rss_responses_by_url = {
         _SCIENCE: httpx.Response(200, content=_rss_feed_xml(invalid_item, _rss_item_xml())),
         _HEALTH: httpx.Response(200, content=_rss_feed_xml()),
+        _TECHNOLOGY: httpx.Response(200, content=_rss_feed_xml()),
+        _ENVIRONMENT: httpx.Response(200, content=_rss_feed_xml()),
+        _SOCIETY: httpx.Response(200, content=_rss_feed_xml()),
         _NASA: httpx.Response(200, content=_rss_feed_xml()),
     }
 
@@ -353,7 +378,7 @@ async def test_news_accepts_only_nasa_article_hosts_when_only_nasa_is_available(
     В RSS NASA есть две допустимые ссылки, ссылка на ScienceDaily и похожий хост с
     префиксом `science.nasa.gov`. Последние две должны быть отброшены в обоих режимах:
     проверка относится к конкретной ленте и сравнивает хост целиком. Ожидаем `200`, две
-    статьи NASA и статусы `unavailable` у обеих лент ScienceDaily.
+    статьи NASA и статусы `unavailable` у всех лент ScienceDaily.
     """
     nasa_rss_xml = _rss_feed_xml(
         _rss_item_xml("Main NASA site", "https://www.nasa.gov/missions/example/"),
@@ -365,6 +390,9 @@ async def test_news_accepts_only_nasa_article_hosts_when_only_nasa_is_available(
     rss_responses_by_url = {
         _SCIENCE: httpx.Response(502),
         _HEALTH: httpx.Response(502),
+        _TECHNOLOGY: httpx.Response(502),
+        _ENVIRONMENT: httpx.Response(502),
+        _SOCIETY: httpx.Response(502),
         _NASA: httpx.Response(200, content=nasa_rss_xml),
     }
 
@@ -376,7 +404,11 @@ async def test_news_accepts_only_nasa_article_hosts_when_only_nasa_is_available(
 
     assert api_response.status_code == 200
     assert api_response.json()["feeds"] == _feed_statuses(
-        science=FeedStatus.UNAVAILABLE, health=FeedStatus.UNAVAILABLE
+        science=FeedStatus.UNAVAILABLE,
+        health=FeedStatus.UNAVAILABLE,
+        technology=FeedStatus.UNAVAILABLE,
+        environment=FeedStatus.UNAVAILABLE,
+        society=FeedStatus.UNAVAILABLE,
     )
     assert [(item["title"], item["source"]) for item in api_response.json()["items"]] == [
         ("Main NASA site", "NASA"),
@@ -385,22 +417,19 @@ async def test_news_accepts_only_nasa_article_hosts_when_only_nasa_is_available(
 
 
 async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_topic(
-    news_api_client: httpx.AsyncClient, stub_rss: StubRss, monkeypatch: pytest.MonkeyPatch
+    news_api_client: httpx.AsyncClient, stub_rss: StubRss
 ) -> None:
     """Две ленты одной рубрики сохраняют независимые статусы.
 
-    Назначаем NASA ту же рубрику, что и ленте «Наука», и имитируем сбой NASA. Ожидаем `200`
+    ScienceDaily и NASA используют рубрику «Технологии». Имитируем сбой NASA. Ожидаем `200`
     и две записи с разными ID: `ok` для доступной ленты, `unavailable` для недоступной.
     """
-    feeds = tuple(
-        replace(feed, topic="science") if feed.id == "nasa-technology" else feed
-        for feed in service.FEEDS
-    )
-    monkeypatch.setattr(service, "FEEDS", feeds)
-
     rss_responses_by_url = {
         _SCIENCE: httpx.Response(200, content=_rss_feed_xml()),
         _HEALTH: httpx.Response(200, content=_rss_feed_xml()),
+        _TECHNOLOGY: httpx.Response(200, content=_rss_feed_xml()),
+        _ENVIRONMENT: httpx.Response(200, content=_rss_feed_xml()),
+        _SOCIETY: httpx.Response(200, content=_rss_feed_xml()),
         _NASA: httpx.Response(502),
     }
 
@@ -412,9 +441,9 @@ async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_topic(
     assert [
         (feed["id"], feed["status"])
         for feed in api_response.json()["feeds"]
-        if feed["topic"] == "science"
+        if feed["topic"] == "technology"
     ] == [
-        ("sciencedaily-science", FeedStatus.OK.value),
+        ("sciencedaily-technology", FeedStatus.OK.value),
         ("nasa-technology", FeedStatus.UNAVAILABLE.value),
     ]
 
@@ -453,6 +482,9 @@ async def test_news_still_serves_the_other_feed_when_one_fails(
     rss_responses_by_url = {
         _SCIENCE: httpx.Response(status, content=body, headers=headers),
         _HEALTH: httpx.Response(200, content=_rss_feed_xml(_rss_item_xml())),
+        _TECHNOLOGY: httpx.Response(200, content=_rss_feed_xml()),
+        _ENVIRONMENT: httpx.Response(200, content=_rss_feed_xml()),
+        _SOCIETY: httpx.Response(200, content=_rss_feed_xml()),
         _NASA: httpx.Response(200, content=_rss_feed_xml()),
     }
 
@@ -482,7 +514,7 @@ async def test_news_reports_a_timeout_without_discarding_the_working_feed(
                 await asyncio.Future[None]()
             finally:
                 cancelled.set()
-        if str(request.url) == _NASA:
+        if str(request.url) != _HEALTH:
             return httpx.Response(200, content=_rss_feed_xml())
         return httpx.Response(200, content=_rss_feed_xml(_rss_item_xml()))
 
@@ -576,6 +608,9 @@ async def test_news_reports_503_if_all_feeds_fail(
         "feeds": _feed_statuses(
             science=FeedStatus.UNAVAILABLE,
             health=FeedStatus.UNAVAILABLE,
+            technology=FeedStatus.UNAVAILABLE,
+            environment=FeedStatus.UNAVAILABLE,
+            society=FeedStatus.UNAVAILABLE,
             nasa=FeedStatus.UNAVAILABLE,
         ),
     }

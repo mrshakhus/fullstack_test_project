@@ -183,13 +183,14 @@ UUID владельца берётся из сессии, клиент его н
 
 `GET /api/news` не требует гостевую cookie, профиль или запросы к БД.
 В JSON есть `items` и `feeds`. У новости — `title`, `url`, `source`, `published_at` (UTC,
-ISO 8601) и `topics` (метки `science`, `health`, `technology`). При совпадении ссылки метки
-объединяются из всех доступных лент, а данные берутся из более новой публикации. Список
+ISO 8601) и `topics` (RSS-рубрики `science`, `health`, `technology`, `environment`, `society`).
+При совпадении ссылки рубрики объединяются из всех доступных лент, а данные берутся из более
+новой публикации. Список
 сортируется по дате убывания. Необязательный параметр `view` задаёт отбор:
 
 - `recent` (по умолчанию) — до 20 самых свежих записей по всем лентам, без квот на издателей.
 - `candidates` — до 20 свежих уникальных ссылок из каждой доступной ленты, затем общий список
-  без дублей. Сейчас это до 60 записей. Менее активная лента попадает в набор кандидатов, даже
+  без дублей. Сейчас это до 120 записей. Менее активная лента попадает в набор кандидатов, даже
   если ни одной её новости нет в общем топ-20.
 
 Другие значения `view` дают `422` без запросов к RSS. Оба режима используют те же ленты
@@ -204,6 +205,9 @@ ISO 8601) и `topics` (метки `science`, `health`, `technology`). При с�
 |---|---|---|---|
 | `sciencedaily-science` | Science Daily: [Science] | `science` | `www.sciencedaily.com/releases/…` |
 | `sciencedaily-health` | Science Daily: [Health] | `health` | `www.sciencedaily.com/releases/…` |
+| `sciencedaily-technology` | Science Daily: [SD Technology] | `technology` | `www.sciencedaily.com/releases/…` |
+| `sciencedaily-environment` | Science Daily: [Environment] | `environment` | `www.sciencedaily.com/releases/…` |
+| `sciencedaily-society` | Science Daily: [Society] | `society` | `www.sciencedaily.com/releases/…` |
 | `nasa-technology` | NASA: [Technology] | `technology` | `www.nasa.gov`, `science.nasa.gov` |
 
 Каждый вызов загружает фиксированные HTTPS-ленты параллельно (до трёх соединений), без редиректов,
@@ -220,6 +224,9 @@ ISO 8601) и `topics` (метки `science`, `health`, `technology`). При с�
 
 [Science]: https://www.sciencedaily.com/rss/top/science.xml
 [Health]: https://www.sciencedaily.com/rss/top/health.xml
+[SD Technology]: https://www.sciencedaily.com/rss/top/technology.xml
+[Environment]: https://www.sciencedaily.com/rss/top/environment.xml
+[Society]: https://www.sciencedaily.com/rss/top/society.xml
 [Technology]: https://www.nasa.gov/technology/feed/
 
 ## Сигналы обновления (BreakageSignals)

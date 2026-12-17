@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
 
-type NewsTopic = Literal["science", "health", "technology"]
+type NewsTopic = Literal["science", "health", "technology", "environment", "society"]
 
 
 class NewsView(StrEnum):

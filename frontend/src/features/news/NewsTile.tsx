@@ -8,6 +8,8 @@ const topicLabels: Record<NewsTopic, string> = {
   science: 'Наука',
   health: 'Здоровье',
   technology: 'Технологии',
+  environment: 'Природа и экология',
+  society: 'Общество и образование',
 };
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' });
 const maxVisibleItems = 20;

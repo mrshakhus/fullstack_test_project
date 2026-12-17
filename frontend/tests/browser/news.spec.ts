@@ -30,7 +30,7 @@ const layoutItems: NewsItem[] = [first, second, {
   topics: ['health'],
 }];
 const partialFeeds: NewsRead['feeds'] = emptyNews.feeds.map((feed) => (
-  feed.topic === 'technology' ? { ...feed, status: 'unavailable' } : feed
+  feed.id === 'nasa-technology' ? { ...feed, status: 'unavailable' } : feed
 ));
 
 function pauseResponse() {
@@ -312,13 +312,13 @@ const fullCandidateSet = emptyNews.feeds.flatMap(({ id, source, topic }) => (
   Array.from({ length: 20 }, (_, index): NewsItem => ({
     ...first,
     title: `${source} ${topic} article ${index + 1}`,
-    url: new URL(`${id}-${index + 1}`, topic === 'technology' ? second.url : first.url).href,
+    url: new URL(`${id}-${index + 1}`, source === 'NASA' ? second.url : first.url).href,
     source,
     topics: [topic],
   }))
 ));
 
-test('принимает 60 кандидатов, но показывает только 20 карточек', async ({ page }) => {
+test('принимает 120 кандидатов, но показывает только 20 карточек', async ({ page }) => {
   await stubApi(page, (route) => route.fulfill({ json: { ...emptyNews, items: fullCandidateSet } satisfies NewsRead }));
   await page.goto('/');
   const links = page.getByRole('list', { name: 'Статьи' }).getByRole('link');
@@ -364,7 +364,10 @@ test('ответ 503 показывает недоступные ленты, п�
   const tile = page.getByRole('region', { name: 'Новости' });
   const retry = tile.getByRole('button', { name: 'Повторить' });
   await expect(tile.getByRole('alert')).toHaveText('Не удалось загрузить новости.');
-  await expect(tile.getByRole('listitem')).toHaveText(['Science Daily — Наука', 'Science Daily — Здоровье', 'NASA — Технологии']);
+  await expect(tile.getByRole('listitem')).toHaveText([
+    'Science Daily — Наука', 'Science Daily — Здоровье', 'Science Daily — Технологии',
+    'Science Daily — Природа и экология', 'Science Daily — Общество и образование', 'NASA — Технологии',
+  ]);
   await expect(tile.getByRole('link')).toHaveCount(0);
   await retry.press('Enter');
   await expect(tile.getByRole('status')).toHaveText('Загружаем новости…');
@@ -389,7 +392,7 @@ const failures: { label: string; respond: (route: Route) => Promise<void> }[] = 
   { label: 'некорректная дата статьи', respond: (route) => route.fulfill({ json: {
     ...emptyNews, items: [{ ...first, published_at: '2026-02-30T00:30:00Z' }],
   } }) },
-  { label: 'больше 60 кандидатов', respond: (route) => route.fulfill({ json: {
+  { label: 'больше 120 кандидатов', respond: (route) => route.fulfill({ json: {
     ...emptyNews, items: [...fullCandidateSet, first],
   } }) },
 ];
