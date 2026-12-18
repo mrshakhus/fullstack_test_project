@@ -1,4 +1,4 @@
-from enum import StrEnum
+from enum import StrEnum, auto
 
 from pydantic import AwareDatetime, BaseModel
 
@@ -6,13 +6,13 @@ from app.api.news.feeds import RssCategory
 
 
 class NewsView(StrEnum):
-    RECENT = "recent"
-    CANDIDATES = "candidates"
+    RECENT = auto()
+    CANDIDATES = auto()
 
 
 class FeedStatus(StrEnum):
-    OK = "ok"
-    UNAVAILABLE = "unavailable"
+    OK = auto()
+    UNAVAILABLE = auto()
 
 
 class NewsItem(BaseModel):

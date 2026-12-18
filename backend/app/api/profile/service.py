@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import date
-from enum import StrEnum
+from enum import StrEnum, auto
 from uuid import UUID
 
 from sqlalchemy import update
@@ -14,30 +14,30 @@ from app.db.transactions import transactional
 class InterestCode(StrEnum):
     """Коды интересов пользователя."""
 
-    TECHNOLOGY = "technology"
-    SCIENCE = "science"
-    CULTURE = "culture"
-    BUSINESS = "business"
-    SPORTS = "sports"
-    HEALTH = "health"
-    WORLD = "world"
+    TECHNOLOGY = auto()
+    SCIENCE = auto()
+    CULTURE = auto()
+    BUSINESS = auto()
+    SPORTS = auto()
+    HEALTH = auto()
+    WORLD = auto()
 
 
 class ZodiacSign(StrEnum):
     """Коды знаков западного зодиака."""
 
-    AQUARIUS = "aquarius"
-    PISCES = "pisces"
-    ARIES = "aries"
-    TAURUS = "taurus"
-    GEMINI = "gemini"
-    CANCER = "cancer"
-    LEO = "leo"
-    VIRGO = "virgo"
-    LIBRA = "libra"
-    SCORPIO = "scorpio"
-    SAGITTARIUS = "sagittarius"
-    CAPRICORN = "capricorn"
+    AQUARIUS = auto()
+    PISCES = auto()
+    ARIES = auto()
+    TAURUS = auto()
+    GEMINI = auto()
+    CANCER = auto()
+    LEO = auto()
+    VIRGO = auto()
+    LIBRA = auto()
+    SCORPIO = auto()
+    SAGITTARIUS = auto()
+    CAPRICORN = auto()
 
 
 # Для каждого знака указана первая дата включительно (месяц, день).

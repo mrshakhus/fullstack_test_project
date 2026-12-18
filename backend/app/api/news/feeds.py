@@ -1,15 +1,15 @@
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import StrEnum, auto
 
 
 class RssCategory(StrEnum):
     """Рубрика RSS-ленты, независимая от тем, определённых по заголовку статьи."""
 
-    SCIENCE = "science"
-    HEALTH = "health"
-    TECHNOLOGY = "technology"
-    ENVIRONMENT = "environment"
-    SOCIETY = "society"
+    SCIENCE = auto()
+    HEALTH = auto()
+    TECHNOLOGY = auto()
+    ENVIRONMENT = auto()
+    SOCIETY = auto()
 
 
 @dataclass(frozen=True, slots=True)
