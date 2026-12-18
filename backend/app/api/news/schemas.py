@@ -1,9 +1,8 @@
 from enum import StrEnum
-from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel
 
-type NewsTopic = Literal["science", "health", "technology", "environment", "society"]
+from app.api.news.feeds import RssCategory
 
 
 class NewsView(StrEnum):
@@ -21,13 +20,13 @@ class NewsItem(BaseModel):
     url: str
     source: str
     published_at: AwareDatetime
-    topics: list[NewsTopic]
+    topics: list[RssCategory]
 
 
 class NewsFeed(BaseModel):
     id: str
     source: str
-    topic: NewsTopic
+    topic: RssCategory
     status: FeedStatus
 
 

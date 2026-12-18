@@ -110,7 +110,7 @@ export type NewsFeed = {
      * Source
      */
     source: string;
-    topic: NewsTopic;
+    topic: RssCategory;
     status: FeedStatus;
 };
 
@@ -137,7 +137,7 @@ export type NewsItem = {
     /**
      * Topics
      */
-    topics: Array<NewsTopic>;
+    topics: Array<RssCategory>;
 };
 
 /**
@@ -153,8 +153,6 @@ export type NewsRead = {
      */
     feeds: Array<NewsFeed>;
 };
-
-export type NewsTopic = 'science' | 'health' | 'technology' | 'environment' | 'society';
 
 /**
  * NewsView
@@ -193,6 +191,13 @@ export type ProfileWrite = {
      */
     interests: Array<InterestCode>;
 };
+
+/**
+ * RssCategory
+ *
+ * Рубрика RSS-ленты, независимая от тем, определённых по заголовку статьи.
+ */
+export type RssCategory = 'science' | 'health' | 'technology' | 'environment' | 'society';
 
 /**
  * ValidationError

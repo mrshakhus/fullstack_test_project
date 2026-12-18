@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import type { InterestCode, NewsFeed, NewsTopic } from '../../shared/api/generated/types.gen';
+import type { InterestCode, NewsFeed, RssCategory } from '../../shared/api/generated/types.gen';
 import { getNews, type NewsResult } from '../../shared/api/news';
 import { rankNews } from './rankNews';
 import './news.css';
 
-const topicLabels: Record<NewsTopic, string> = {
+const topicLabels: Record<RssCategory, string> = {
   science: 'Наука',
   health: 'Здоровье',
   technology: 'Технологии',

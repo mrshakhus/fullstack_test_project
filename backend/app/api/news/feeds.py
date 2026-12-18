@@ -1,6 +1,15 @@
 from dataclasses import dataclass
+from enum import StrEnum
 
-from app.api.news.schemas import NewsTopic
+
+class RssCategory(StrEnum):
+    """Рубрика RSS-ленты, независимая от тем, определённых по заголовку статьи."""
+
+    SCIENCE = "science"
+    HEALTH = "health"
+    TECHNOLOGY = "technology"
+    ENVIRONMENT = "environment"
+    SOCIETY = "society"
 
 
 @dataclass(frozen=True, slots=True)
@@ -8,7 +17,7 @@ class FeedConfig:
     id: str
     source: str
     url: str
-    topic: NewsTopic
+    topic: RssCategory
     article_hosts: frozenset[str]
     article_path_prefix: str = "/"
 
@@ -21,7 +30,7 @@ NASA_TECHNOLOGY_FEED = FeedConfig(
     id="nasa-technology",
     source="NASA",
     url="https://www.nasa.gov/technology/feed/",
-    topic="technology",
+    topic=RssCategory.TECHNOLOGY,
     article_hosts=frozenset({"www.nasa.gov", "science.nasa.gov"}),
 )
 
@@ -30,7 +39,7 @@ FEEDS = (
         id="sciencedaily-science",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/science.xml",
-        topic="science",
+        topic=RssCategory.SCIENCE,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
@@ -38,7 +47,7 @@ FEEDS = (
         id="sciencedaily-health",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/health.xml",
-        topic="health",
+        topic=RssCategory.HEALTH,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
@@ -46,7 +55,7 @@ FEEDS = (
         id="sciencedaily-technology",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/technology.xml",
-        topic="technology",
+        topic=RssCategory.TECHNOLOGY,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
@@ -54,7 +63,7 @@ FEEDS = (
         id="sciencedaily-environment",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/environment.xml",
-        topic="environment",
+        topic=RssCategory.ENVIRONMENT,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
@@ -62,7 +71,7 @@ FEEDS = (
         id="sciencedaily-society",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/society.xml",
-        topic="society",
+        topic=RssCategory.SOCIETY,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),

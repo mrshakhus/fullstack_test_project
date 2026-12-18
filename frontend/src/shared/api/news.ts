@@ -3,7 +3,7 @@ import type {
   NewsFeed,
   NewsItem,
   NewsRead,
-  NewsTopic,
+  RssCategory,
 } from './generated/types.gen';
 import { apiRequest } from './request';
 
@@ -24,7 +24,7 @@ function isText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
 }
 
-function isTopic(value: unknown): value is NewsTopic {
+function isTopic(value: unknown): value is RssCategory {
   return value === 'science' || value === 'health' || value === 'technology'
     || value === 'environment' || value === 'society';
 }
