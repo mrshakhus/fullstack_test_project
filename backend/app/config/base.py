@@ -38,15 +38,23 @@ class Settings(BaseSettings):
 
 
 class ApiSettings(Settings):
-    """Конфигурация API: обязательный ключ гостевой сессии и необязательный ключ Groq."""
+    """Конфигурация API: ключ гостевой сессии и необязательные настройки Workers AI."""
 
     guest_session_secret: SecretStr = Field(min_length=32)
     guest_session_secure: bool = True
-    groq_api_key: SecretStr | None = None
+    cloudflare_account_id: str | None = None
+    cloudflare_api_token: SecretStr | None = None
 
-    @field_validator("groq_api_key")
+    @field_validator("cloudflare_account_id")
     @classmethod
-    def empty_groq_key_is_unset(cls, value: SecretStr | None) -> SecretStr | None:
+    def empty_cloudflare_account_id_is_unset(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            return None
+        return value
+
+    @field_validator("cloudflare_api_token")
+    @classmethod
+    def empty_cloudflare_token_is_unset(cls, value: SecretStr | None) -> SecretStr | None:
         if value is not None and not value.get_secret_value().strip():
             return None
         return value

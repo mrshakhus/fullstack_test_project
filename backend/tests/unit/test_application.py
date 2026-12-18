@@ -88,29 +88,38 @@ def test_api_settings_reject_invalid_signing_keys(
 
 
 @pytest.mark.parametrize("value", [None, "", "  "], ids=["unset", "empty", "blank"])
-def test_api_settings_allow_no_groq_key(
+def test_api_settings_allow_no_cloudflare_credentials(
     api_settings: ApiSettings, monkeypatch: pytest.MonkeyPatch, value: str | None
 ) -> None:
-    """API принимает отсутствующий или пустой ключ Groq как отсутствие настройки."""
+    """Отсутствующие и пустые настройки Workers AI не мешают загрузке настроек API."""
     if value is not None:
-        monkeypatch.setenv("GROQ_API_KEY", value)
+        monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", value)
+        monkeypatch.setenv("CLOUDFLARE_API_TOKEN", value)
 
-    settings = ApiSettings.model_validate(api_settings.model_dump(exclude={"groq_api_key"}))
+    settings = ApiSettings.model_validate(
+        api_settings.model_dump(exclude={"cloudflare_account_id", "cloudflare_api_token"})
+    )
 
-    assert settings.groq_api_key is None
+    assert settings.cloudflare_account_id is None
+    assert settings.cloudflare_api_token is None
 
 
-def test_api_settings_read_and_mask_groq_key(
+def test_api_settings_read_cloudflare_credentials_and_mask_token(
     api_settings: ApiSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Заданный в окружении ключ Groq загружается как секрет и не раскрывается в repr."""
-    key = "synthetic-groq-key-only-for-unit-tests"
-    monkeypatch.setenv("GROQ_API_KEY", key)
+    """Account ID и токен читаются из окружения, токен не раскрывается в repr."""
+    account_id = "synthetic-account-id"
+    token = "synthetic-cloudflare-token-only-for-unit-tests"
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", account_id)
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", token)
 
-    settings = ApiSettings.model_validate(api_settings.model_dump(exclude={"groq_api_key"}))
+    settings = ApiSettings.model_validate(
+        api_settings.model_dump(exclude={"cloudflare_account_id", "cloudflare_api_token"})
+    )
 
-    assert settings.groq_api_key == SecretStr(key)
-    assert key not in repr(settings)
+    assert settings.cloudflare_account_id == account_id
+    assert settings.cloudflare_api_token == SecretStr(token)
+    assert token not in repr(settings)
 
 
 @pytest.mark.parametrize("explicit_settings", [True, False], ids=["explicit", "loaded"])

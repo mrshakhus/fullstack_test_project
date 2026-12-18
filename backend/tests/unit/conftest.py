@@ -8,9 +8,10 @@ from app.config.base import Settings
 
 @pytest.fixture(autouse=True)
 def isolated_settings_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Изолирует настройки БД, гостевых сессий и Groq на время unit-теста."""
+    """Изолирует настройки БД, гостевых сессий и Cloudflare на время unit-теста."""
+    prefixes = ("POSTGRES_", "TEST_POSTGRES_", "GUEST_SESSION_", "CLOUDFLARE_")
     for name in tuple(os.environ):
-        if name.upper().startswith(("POSTGRES_", "TEST_POSTGRES_", "GUEST_SESSION_", "GROQ_")):
+        if name.upper().startswith(prefixes):
             monkeypatch.delenv(name)
 
 
