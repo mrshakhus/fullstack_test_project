@@ -97,7 +97,7 @@ async def test_collects_six_nasa_pages_and_all_sciencedaily_items(
     assert sorted(url for url in requested_urls if url in daily_editions) == sorted(daily_editions)
     saved = await _saved_articles(session_factory, article_urls)
     assert saved.keys() == expected_urls
-    assert all(article.labels is None for article in saved.values())
+    assert all(article.news_topics is None for article in saved.values())
     assert saved[nasa_pages[_NASA_FEED_URL][0]].source == "NASA"
 
 
@@ -136,7 +136,7 @@ async def test_repeated_collection_preserves_deduplicated_article_and_labels(
 
     async with session_factory.begin() as session:
         await session.execute(
-            update(NewsArticle).where(NewsArticle.url == shared_url).values(labels=[])
+            update(NewsArticle).where(NewsArticle.url == shared_url).values(news_topics=[])
         )
 
     async with _rss_client(repeat_responses) as client:
@@ -145,7 +145,7 @@ async def test_repeated_collection_preserves_deduplicated_article_and_labels(
     saved = await _saved_articles(session_factory, article_urls)
     assert saved.keys() == {shared_url, first_url, second_url}
     assert saved[shared_url].title == "Newer"
-    assert saved[shared_url].labels == []
+    assert saved[shared_url].news_topics == []
 
 
 async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(

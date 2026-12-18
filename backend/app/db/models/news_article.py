@@ -35,4 +35,4 @@ class NewsArticle(UUIDMixin, Base):
     )
 
     # NULL — разметки ещё нет; пустой массив — разметка не нашла подходящих тем.
-    labels: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
+    news_topics: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
