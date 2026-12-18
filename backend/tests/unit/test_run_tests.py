@@ -11,7 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config.base import Settings
-from scripts import run_tests
+from scripts import run_tests, temporary_postgres
 
 DOCKER_BIN = "/synthetic/bin/docker"
 LOCAL_UNIX_SOCKET = "unix:///synthetic/docker.sock"
@@ -120,9 +120,9 @@ def subprocess_run_mock(
     # Mock записывает даже те вызовы, которые завершились исключением. Настройки
     # Docker и БД синтетические: настоящий сокет и .env.test не нужны.
     subprocess_run = Mock(spec=subprocess.run, side_effect=run_command)
-    monkeypatch.setattr(run_tests.subprocess, "run", subprocess_run)
-    monkeypatch.setattr(run_tests.shutil, "which", Mock(return_value=DOCKER_BIN))
-    monkeypatch.setattr(run_tests, "uuid4", Mock(return_value=FIRST_COMPOSE_ID))
+    monkeypatch.setattr(temporary_postgres.subprocess, "run", subprocess_run)
+    monkeypatch.setattr(temporary_postgres.shutil, "which", Mock(return_value=DOCKER_BIN))
+    monkeypatch.setattr(temporary_postgres, "uuid4", Mock(return_value=FIRST_COMPOSE_ID))
     monkeypatch.delenv("DOCKER_CONTEXT", raising=False)
     monkeypatch.setenv("DOCKER_HOST", LOCAL_UNIX_SOCKET)
     monkeypatch.setattr(
@@ -203,7 +203,9 @@ def test_each_run_finishes_its_own_compose_project_before_the_next(
     # Оба запуска получают один тестовый адрес, но разные имена проектов.
     # Проверяем чередование up/down, чтобы обнаружить уборку не того проекта.
     monkeypatch.setattr(sys, "argv", ["run_tests", "integration"])
-    monkeypatch.setattr(run_tests, "uuid4", Mock(side_effect=[FIRST_COMPOSE_ID, SECOND_COMPOSE_ID]))
+    monkeypatch.setattr(
+        temporary_postgres, "uuid4", Mock(side_effect=[FIRST_COMPOSE_ID, SECOND_COMPOSE_ID])
+    )
     command_outcomes[
         _expected_compose_command("port", "postgres_test", "5432", project=SECOND_COMPOSE_PROJECT)
     ] = PUBLISHED_POSTGRES_ADDRESS
@@ -466,7 +468,7 @@ def test_missing_docker_is_reported_without_starting_a_process(
     # Сокет настроен фикстурой правильно: единственная причина отказа —
     # поиск Docker в PATH не вернул исполняемый файл.
     monkeypatch.setattr(sys, "argv", ["run_tests", "integration"])
-    monkeypatch.setattr(run_tests.shutil, "which", Mock(return_value=None))
+    monkeypatch.setattr(temporary_postgres.shutil, "which", Mock(return_value=None))
 
     result = run_tests.main()
 
