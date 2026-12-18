@@ -47,11 +47,11 @@ function isArticleUrl(value: unknown): value is string {
 function isNewsItem(value: unknown): value is NewsItem {
   return isRecord(value) && isText(value.title) && isText(value.source)
     && isArticleUrl(value.url) && isPublishedAt(value.published_at)
-    && Array.isArray(value.topics) && value.topics.every(isTopic);
+    && Array.isArray(value.rss_categories) && value.rss_categories.every(isTopic);
 }
 
 function isNewsFeed(value: unknown): value is NewsFeed {
-  return isRecord(value) && isText(value.id) && isText(value.source) && isTopic(value.topic)
+  return isRecord(value) && isText(value.id) && isText(value.source) && isTopic(value.rss_category)
     && (value.status === 'ok' || value.status === 'unavailable');
 }
 

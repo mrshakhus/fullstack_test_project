@@ -20,13 +20,13 @@ class NewsItem(BaseModel):
     url: str
     source: str
     published_at: AwareDatetime
-    topics: list[RssCategory]
+    rss_categories: list[RssCategory]
 
 
 class NewsFeed(BaseModel):
     id: str
     source: str
-    topic: RssCategory
+    rss_category: RssCategory
     status: FeedStatus
 
 

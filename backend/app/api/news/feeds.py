@@ -17,7 +17,7 @@ class FeedConfig:
     id: str
     source: str
     url: str
-    topic: RssCategory
+    rss_category: RssCategory
     article_hosts: frozenset[str]
     article_path_prefix: str = "/"
 
@@ -30,7 +30,7 @@ NASA_TECHNOLOGY_FEED = FeedConfig(
     id="nasa-technology",
     source="NASA",
     url="https://www.nasa.gov/technology/feed/",
-    topic=RssCategory.TECHNOLOGY,
+    rss_category=RssCategory.TECHNOLOGY,
     article_hosts=frozenset({"www.nasa.gov", "science.nasa.gov"}),
 )
 
@@ -39,7 +39,7 @@ FEEDS = (
         id="sciencedaily-science",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/science.xml",
-        topic=RssCategory.SCIENCE,
+        rss_category=RssCategory.SCIENCE,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
@@ -47,7 +47,7 @@ FEEDS = (
         id="sciencedaily-health",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/health.xml",
-        topic=RssCategory.HEALTH,
+        rss_category=RssCategory.HEALTH,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
@@ -55,7 +55,7 @@ FEEDS = (
         id="sciencedaily-technology",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/technology.xml",
-        topic=RssCategory.TECHNOLOGY,
+        rss_category=RssCategory.TECHNOLOGY,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
@@ -63,7 +63,7 @@ FEEDS = (
         id="sciencedaily-environment",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/environment.xml",
-        topic=RssCategory.ENVIRONMENT,
+        rss_category=RssCategory.ENVIRONMENT,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
@@ -71,7 +71,7 @@ FEEDS = (
         id="sciencedaily-society",
         source=_SCIENCEDAILY_SOURCE,
         url=f"https://{_SCIENCEDAILY_HOST}/rss/top/society.xml",
-        topic=RssCategory.SOCIETY,
+        rss_category=RssCategory.SOCIETY,
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),

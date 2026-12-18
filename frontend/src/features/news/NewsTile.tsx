@@ -21,7 +21,7 @@ function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
     <div className="news-warning">
       <p>Недоступные ленты:</p>
       <ul>
-        {feeds.map((feed) => <li key={feed.id}>{feed.source} — {topicLabels[feed.topic]}</li>)}
+        {feeds.map((feed) => <li key={feed.id}>{feed.source} — {topicLabels[feed.rss_category]}</li>)}
       </ul>
     </div>
   );
@@ -82,9 +82,9 @@ export function NewsTile({ savedInterests }: { savedInterests: readonly Interest
         <ol className="news-list" role="list" aria-label="Статьи">
           {visibleItems.map(({ item, matchedTopics }) => (
             <li className="news-card" key={item.url}>
-              {item.topics.length > 0 && (
+              {item.rss_categories.length > 0 && (
                 <p className="news-topics">
-                  {[...new Set(item.topics)].map((topic) => <span key={topic}>{topicLabels[topic]}</span>)}
+                  {[...new Set(item.rss_categories)].map((topic) => <span key={topic}>{topicLabels[topic]}</span>)}
                 </p>
               )}
               <h3 className="news-title">

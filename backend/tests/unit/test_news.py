@@ -31,12 +31,12 @@ def _feed_statuses(
     return [
         *(
             {
-                "id": f"sciencedaily-{topic}",
+                "id": f"sciencedaily-{rss_categories}",
                 "source": "Science Daily",
-                "topic": topic,
+                "rss_category": rss_categories,
                 "status": status.value,
             }
-            for topic, status in (
+            for rss_categories, status in (
                 ("science", science),
                 ("health", health),
                 ("technology", technology),
@@ -44,7 +44,12 @@ def _feed_statuses(
                 ("society", society),
             )
         ),
-        {"id": "nasa-technology", "source": "NASA", "topic": "technology", "status": nasa.value},
+        {
+            "id": "nasa-technology",
+            "source": "NASA",
+            "rss_category": "technology",
+            "status": nasa.value,
+        },
     ]
 
 
@@ -169,21 +174,21 @@ async def test_news_loads_all_fixed_feeds_concurrently_and_merges_duplicates(
                 "url": f"{_SCIENCEDAILY_RELEASES}new.htm",
                 "source": "Science Daily",
                 "published_at": "2026-12-12T15:10:49Z",
-                "topics": ["health"],
+                "rss_categories": ["health"],
             },
             {
                 "title": "NASA research",
                 "url": "https://www.nasa.gov/technology/sample/",
                 "source": "NASA",
                 "published_at": "2026-12-12T14:10:49Z",
-                "topics": ["technology"],
+                "rss_categories": ["technology"],
             },
             {
                 "title": "Research & <example>",
                 "url": f"{_SCIENCEDAILY_RELEASES}sample.htm",
                 "source": "Science Daily",
                 "published_at": "2026-12-12T13:10:49Z",
-                "topics": ["science", "health", "environment"],
+                "rss_categories": ["science", "health", "environment"],
             },
         ],
         "feeds": _feed_statuses(),
@@ -290,7 +295,7 @@ async def test_news_candidates_keep_older_feeds_and_limit_unique_items_per_feed(
         for label in ("Science", "Health", "Technology", "Environment", "Society", "NASA")
         for i in range(20, 0, -1)
     ]
-    assert candidate_items[0]["topics"] == ["science", "health"]
+    assert candidate_items[0]["rss_categories"] == ["science", "health"]
 
     recent_response = await news_api_client.get("/api/news")
 
@@ -416,7 +421,7 @@ async def test_news_accepts_only_nasa_article_hosts_when_only_nasa_is_available(
     ]
 
 
-async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_topic(
+async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_rss_category(
     news_api_client: httpx.AsyncClient, stub_rss: StubRss
 ) -> None:
     """Две ленты одной рубрики сохраняют независимые статусы.
@@ -441,7 +446,7 @@ async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_topic(
     assert [
         (feed["id"], feed["status"])
         for feed in api_response.json()["feeds"]
-        if feed["topic"] == "technology"
+        if feed["rss_category"] == "technology"
     ] == [
         ("sciencedaily-technology", FeedStatus.OK.value),
         ("nasa-technology", FeedStatus.UNAVAILABLE.value),
@@ -494,7 +499,7 @@ async def test_news_still_serves_the_other_feed_when_one_fails(
 
     assert api_response.status_code == 200
     assert api_response.json()["feeds"] == _feed_statuses(science=FeedStatus.UNAVAILABLE)
-    assert [item["topics"] for item in api_response.json()["items"]] == [["health"]]
+    assert [item["rss_categories"] for item in api_response.json()["items"]] == [["health"]]
 
 
 async def test_news_reports_a_timeout_without_discarding_the_working_feed(
@@ -525,7 +530,7 @@ async def test_news_reports_a_timeout_without_discarding_the_working_feed(
     assert api_response.status_code == 200
     assert cancelled.is_set()
     assert api_response.json()["feeds"] == _feed_statuses(science=FeedStatus.UNAVAILABLE)
-    assert [item["topics"] for item in api_response.json()["items"]] == [["health"]]
+    assert [item["rss_categories"] for item in api_response.json()["items"]] == [["health"]]
 
 
 async def test_news_stops_reading_when_a_stream_exceeds_the_size_limit(

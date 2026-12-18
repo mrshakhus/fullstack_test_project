@@ -7,27 +7,27 @@ const first: NewsItem = {
   url: 'https://www.sciencedaily.com/releases/2026/03/first.htm',
   source: 'Science Daily',
   published_at: '2026-03-02T00:30:00Z',
-  topics: ['science', 'health'],
+  rss_categories: ['science', 'health'],
 };
 const second: NewsItem = {
   title: 'A new instrument for space exploration',
   url: 'https://www.nasa.gov/technology/second/',
   source: 'NASA',
   published_at: '2026-03-01T22:00:00Z',
-  topics: ['technology'],
+  rss_categories: ['technology'],
 };
 const layoutItems: NewsItem[] = [first, second, {
   title: 'What a new study found about urban trees',
   url: 'https://www.sciencedaily.com/releases/2026/03/third.htm',
   source: 'Science Daily',
   published_at: '2026-03-01T20:00:00Z',
-  topics: ['science'],
+  rss_categories: ['science'],
 }, {
   title: 'A new look at daily movement and sleep',
   url: 'https://www.sciencedaily.com/releases/2026/03/fourth.htm',
   source: 'Science Daily',
   published_at: '2026-03-01T16:00:00Z',
-  topics: ['health'],
+  rss_categories: ['health'],
 }];
 const partialFeeds: NewsRead['feeds'] = emptyNews.feeds.map((feed) => (
   feed.id === 'nasa-technology' ? { ...feed, status: 'unavailable' } : feed
@@ -205,7 +205,7 @@ test('новости меняют порядок только по сохран�
     url: `https://www.sciencedaily.com/releases/2026/03/article-${index + 1}.htm`,
     source: 'Science Daily',
     published_at: new Date(Date.parse(first.published_at) - index * 60_000).toISOString(),
-    topics: [index % 2 === 0 ? 'science' : 'health'],
+    rss_categories: [index % 2 === 0 ? 'science' : 'health'],
   }));
   const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['technology'] };
   const savedProfile: ProfileRead = { ...draft, age: 25, zodiac_sign: 'taurus' };
@@ -288,9 +288,9 @@ test('новости меняют порядок только по сохран�
 test('каждая совпавшая рубрика учитывается один раз, остальные рубрики остаются видимыми', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   const repeatedTopic: NewsItem = {
-    ...layoutItems[2], published_at: '2026-03-03T00:00:00Z', topics: ['science', 'science'],
+    ...layoutItems[2], published_at: '2026-03-03T00:00:00Z', rss_categories: ['science', 'science'],
   };
-  const multiTopic: NewsItem = { ...first, topics: ['science', 'health', 'technology'] };
+  const multiTopic: NewsItem = { ...first, rss_categories: ['science', 'health', 'technology'] };
   const profile: ProfileRead = {
     birth_date: '2000-05-01', interests: ['science', 'health', 'culture'], age: 25, zodiac_sign: 'taurus',
   };
@@ -308,13 +308,13 @@ test('каждая совпавшая рубрика учитывается од
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-const fullCandidateSet = emptyNews.feeds.flatMap(({ id, source, topic }) => (
+const fullCandidateSet = emptyNews.feeds.flatMap(({ id, source, rss_category }) => (
   Array.from({ length: 20 }, (_, index): NewsItem => ({
     ...first,
-    title: `${source} ${topic} article ${index + 1}`,
+    title: `${source} ${rss_category} article ${index + 1}`,
     url: new URL(`${id}-${index + 1}`, source === 'NASA' ? second.url : first.url).href,
     source,
-    topics: [topic],
+    rss_categories: [rss_category],
   }))
 ));
 

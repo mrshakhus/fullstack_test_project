@@ -110,7 +110,7 @@ export type NewsFeed = {
      * Source
      */
     source: string;
-    topic: RssCategory;
+    rss_category: RssCategory;
     status: FeedStatus;
 };
 
@@ -135,9 +135,9 @@ export type NewsItem = {
      */
     published_at: string;
     /**
-     * Topics
+     * Rss Categories
      */
-    topics: Array<RssCategory>;
+    rss_categories: Array<RssCategory>;
 };
 
 /**

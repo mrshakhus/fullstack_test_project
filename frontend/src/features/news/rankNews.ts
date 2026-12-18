@@ -5,7 +5,7 @@ export function rankNews(candidates: readonly NewsItem[], savedInterests: readon
   const interests = new Set<string>(savedInterests);
 
   return candidates.map((item) => {
-    const matchedTopics = [...new Set(item.topics)].filter((topic) => interests.has(topic));
+    const matchedTopics = [...new Set(item.rss_categories)].filter((topic) => interests.has(topic));
     return { item, matchedTopics, score: matchedTopics.length * 2 };
   }).sort((left, right) => right.score - left.score);
 }

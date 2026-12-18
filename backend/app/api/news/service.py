@@ -25,7 +25,7 @@ async def load_news(client: httpx.AsyncClient, *, view: NewsView = NewsView.RECE
                 url=entry.url,
                 source=entry.source,
                 published_at=entry.published_at,
-                topics=[feed.topic],
+                rss_categories=[feed.rss_category],
             )
             for entry in entries
         ]
@@ -38,9 +38,9 @@ async def load_news(client: httpx.AsyncClient, *, view: NewsView = NewsView.RECE
         if previous is None:
             by_url[item.url] = item
             continue
-        topics = list(dict.fromkeys([*previous.topics, *item.topics]))
+        rss_categories = list(dict.fromkeys([*previous.rss_categories, *item.rss_categories]))
         newest = item if item.published_at > previous.published_at else previous
-        by_url[item.url] = newest.model_copy(update={"topics": topics})
+        by_url[item.url] = newest.model_copy(update={"rss_categories": rss_categories})
 
     items = sorted(by_url.values(), key=lambda item: item.published_at, reverse=True)
     if view is NewsView.CANDIDATES:
@@ -54,7 +54,7 @@ async def load_news(client: httpx.AsyncClient, *, view: NewsView = NewsView.RECE
             NewsFeed(
                 id=feed.id,
                 source=feed.source,
-                topic=feed.topic,
+                rss_category=feed.rss_category,
                 status=FeedStatus.OK if result is not None else FeedStatus.UNAVAILABLE,
             )
             for feed, result in zip(FEEDS, results, strict=True)
