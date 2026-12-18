@@ -6,7 +6,7 @@ import httpx
 import pytest
 import pytest_asyncio
 
-from app.api.news import service
+from app.api.news import rss
 from app.api.news.schemas import FeedStatus
 from app.main import create_app
 
@@ -505,7 +505,7 @@ async def test_news_reports_a_timeout_without_discarding_the_working_feed(
     Заглушка «Науки» ждёт без ответа и отмечает завершение через `finally`. Ожидаем сигнал
     отмены, `200` со статьёй из «Здоровья» и статус `unavailable` только у зависшей ленты.
     """
-    monkeypatch.setattr(service, "FEED_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(rss, "FEED_TIMEOUT_SECONDS", 0.05)
     cancelled = asyncio.Event()
 
     async def rss_handler(request: httpx.Request) -> httpx.Response:

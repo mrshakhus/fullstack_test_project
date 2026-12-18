@@ -17,6 +17,14 @@ _SCIENCEDAILY_HOST = "www.sciencedaily.com"
 _SCIENCEDAILY_SOURCE = "Science Daily"
 _SCIENCEDAILY_ARTICLES = frozenset({_SCIENCEDAILY_HOST})
 
+NASA_TECHNOLOGY_FEED = FeedConfig(
+    id="nasa-technology",
+    source="NASA",
+    url="https://www.nasa.gov/technology/feed/",
+    topic="technology",
+    article_hosts=frozenset({"www.nasa.gov", "science.nasa.gov"}),
+)
+
 FEEDS = (
     FeedConfig(
         id="sciencedaily-science",
@@ -58,11 +66,5 @@ FEEDS = (
         article_hosts=_SCIENCEDAILY_ARTICLES,
         article_path_prefix="/releases/",
     ),
-    FeedConfig(
-        id="nasa-technology",
-        source="NASA",
-        url="https://www.nasa.gov/technology/feed/",
-        topic="technology",
-        article_hosts=frozenset({"www.nasa.gov", "science.nasa.gov"}),
-    ),
+    NASA_TECHNOLOGY_FEED,
 )

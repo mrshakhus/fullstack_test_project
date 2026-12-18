@@ -4,21 +4,15 @@ from typing import Annotated
 import httpx
 from fastapi import APIRouter, Depends, Query, Response
 
+from app.api.news.rss import create_rss_client
 from app.api.news.schemas import FeedStatus, NewsRead, NewsView
-from app.api.news.service import FEED_TIMEOUT_SECONDS, load_news
+from app.api.news.service import load_news
 
 router = APIRouter(prefix="/news", tags=["news"])
-_MAX_FEED_CONNECTIONS = 3
 
 
 async def _news_client() -> AsyncIterator[httpx.AsyncClient]:
-    async with httpx.AsyncClient(
-        timeout=FEED_TIMEOUT_SECONDS,
-        limits=httpx.Limits(max_connections=_MAX_FEED_CONNECTIONS),
-        verify=True,
-        follow_redirects=False,
-        trust_env=False,
-    ) as client:
+    async with create_rss_client() as client:
         yield client
 
 

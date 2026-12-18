@@ -1,0 +1,232 @@
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from uuid import uuid4
+from xml.sax.saxutils import escape
+
+import httpx
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.api.news.feeds import FEEDS, NASA_TECHNOLOGY_FEED
+from app.api.news.ingestion import CollectionResult, collect_news_once
+from app.db.models import NewsArticle
+
+_NASA_FEED_URL = NASA_TECHNOLOGY_FEED.url
+_DAILY_FEEDS = tuple(feed for feed in FEEDS if feed != NASA_TECHNOLOGY_FEED)
+_SCIENCE_FEED_URL = "https://www.sciencedaily.com/rss/top/science.xml"
+_HEALTH_FEED_URL = "https://www.sciencedaily.com/rss/top/health.xml"
+
+
+@pytest_asyncio.fixture
+async def article_urls(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[set[str]]:
+    """Удаляет только зарегистрированные URL, даже если проверка упала после commit."""
+    urls: set[str] = set()
+    try:
+        yield urls
+    finally:
+        async with session_factory.begin() as session:
+            await session.execute(delete(NewsArticle).where(NewsArticle.url.in_(urls)))
+
+
+def _rss(*items: str) -> httpx.Response:
+    return httpx.Response(200, content=("<rss><channel>" + "".join(items) + "</channel></rss>"))
+
+
+def _item(url: str, *, title: str = "Sample", guid: str = "", hour: int = 8) -> str:
+    return (
+        f"<item><title>{escape(title)}</title><link>{escape(url)}</link><guid>{escape(guid)}</guid>"
+        f"<pubDate>Sat, 12 Dec 2026 {hour:02d}:00:00 +0000</pubDate></item>"
+    )
+
+
+def _rss_client(
+    responses: dict[str, httpx.Response], *, requested_urls: list[str] | None = None
+) -> httpx.AsyncClient:
+    def respond(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if requested_urls is not None:
+            requested_urls.append(url)
+        response = responses[url]
+        return httpx.Response(response.status_code, content=response.content)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(respond))
+
+
+async def _saved_articles(
+    sessions: async_sessionmaker[AsyncSession], urls: set[str]
+) -> dict[str, NewsArticle]:
+    async with sessions() as reader:
+        saved = await reader.scalars(select(NewsArticle).where(NewsArticle.url.in_(urls)))
+        return {article.url: article for article in saved}
+
+
+async def test_collects_six_nasa_pages_and_all_sciencedaily_items(
+    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """Сбор сохраняет все статьи из шести страниц NASA и пяти выпусков Top без пагинации."""
+    run_id = uuid4().hex
+    nasa_pages = {
+        (_NASA_FEED_URL if page == 1 else f"{_NASA_FEED_URL}?paged={page}"): [
+            f"https://www.nasa.gov/{run_id}/{page}-{index}/" for index in range(10)
+        ]
+        for page in range(1, 7)
+    }
+    daily_editions = {
+        feed.url: [
+            f"https://www.sciencedaily.com/releases/{run_id}-{feed.id}-{i}.htm" for i in range(60)
+        ]
+        for feed in _DAILY_FEEDS
+    }
+    feed_articles = nasa_pages | daily_editions
+    expected_urls = {url for urls in feed_articles.values() for url in urls}
+    article_urls.update(expected_urls)
+    responses = {
+        feed_url: _rss(*(_item(url) for url in urls)) for feed_url, urls in feed_articles.items()
+    }
+    requested_urls: list[str] = []
+
+    async with _rss_client(responses, requested_urls=requested_urls) as client:
+        result = await collect_news_once(client, session_factory)
+
+    assert result == CollectionResult(6, len(expected_urls), ())
+    assert [url for url in requested_urls if url in nasa_pages] == list(nasa_pages)
+    assert sorted(url for url in requested_urls if url in daily_editions) == sorted(daily_editions)
+    saved = await _saved_articles(session_factory, article_urls)
+    assert saved.keys() == expected_urls
+    assert all(article.labels is None for article in saved.values())
+    assert saved[nasa_pages[_NASA_FEED_URL][0]].source == "NASA"
+
+
+async def test_repeated_collection_preserves_deduplicated_article_and_labels(
+    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """Свежая копия побеждает при вставке; повторный сбор не меняет заголовок и метки.
+
+    Две отдельные статьи с одинаковым GUID должны сохраниться независимо: ключом служит URL.
+    """
+    releases = f"https://www.sciencedaily.com/releases/{uuid4().hex}"
+    shared_url = f"{releases}-shared.htm"
+    first_url = f"{releases}-first.htm"
+    second_url = f"{releases}-second.htm"
+    article_urls.update({shared_url, first_url, second_url})
+    first_responses = {feed.url: _rss() for feed in FEEDS} | {
+        _SCIENCE_FEED_URL: _rss(_item(shared_url, title="Older"), _item(first_url, guid="same")),
+        _HEALTH_FEED_URL: _rss(
+            _item(shared_url, title="Newer", hour=9), _item(second_url, guid="same")
+        ),
+    }
+    repeat_responses = first_responses | {
+        _HEALTH_FEED_URL: _rss(
+            _item(shared_url, title="Updated", hour=10), _item(second_url, guid="same")
+        ),
+    }
+
+    async with _rss_client(first_responses) as client:
+        assert await collect_news_once(client, session_factory) == CollectionResult(6, 3, ())
+
+    saved = await _saved_articles(session_factory, article_urls)
+    assert saved.keys() == {shared_url, first_url, second_url}
+    assert saved[shared_url].title == "Newer"
+    assert saved[shared_url].rss_guid is None
+    assert saved[first_url].rss_guid == saved[second_url].rss_guid == "same"
+
+    async with session_factory.begin() as session:
+        await session.execute(
+            update(NewsArticle).where(NewsArticle.url == shared_url).values(labels=[])
+        )
+
+    async with _rss_client(repeat_responses) as client:
+        assert await collect_news_once(client, session_factory) == CollectionResult(6, 0, ())
+
+    saved = await _saved_articles(session_factory, article_urls)
+    assert saved.keys() == {shared_url, first_url, second_url}
+    assert saved[shared_url].title == "Newer"
+    assert saved[shared_url].labels == []
+
+
+async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Сбой третьей страницы не оставляет частичную пачку NASA в БД.
+
+    ScienceDaily сохраняется сразу, а повторный проход NASA читает страницы с первой
+    и сохраняет всю пачку при штатной остановке на пустой странице.
+    """
+    run_id = uuid4().hex
+    nasa_urls = [f"https://www.nasa.gov/{run_id}/{page}/" for page in range(1, 4)]
+    daily_url = f"https://www.sciencedaily.com/releases/{run_id}.htm"
+    article_urls.update([*nasa_urls, daily_url])
+    second_page = f"{_NASA_FEED_URL}?paged=2"
+    third_page = f"{_NASA_FEED_URL}?paged=3"
+    empty_page = f"{_NASA_FEED_URL}?paged=4"
+    failure_responses = {feed.url: _rss() for feed in _DAILY_FEEDS} | {
+        _SCIENCE_FEED_URL: _rss(_item(daily_url)),
+        _NASA_FEED_URL: _rss(_item(nasa_urls[0])),
+        second_page: _rss(_item(nasa_urls[1])),
+        third_page: httpx.Response(503),
+    }
+    recovery_responses = failure_responses | {
+        third_page: _rss(_item(nasa_urls[2])),
+        empty_page: _rss(),
+    }
+
+    failure_requests: list[str] = []
+    async with _rss_client(failure_responses, requested_urls=failure_requests) as client:
+        assert await collect_news_once(client, session_factory) == CollectionResult(
+            5, 1, (NASA_TECHNOLOGY_FEED.id,)
+        )
+
+    assert [url for url in failure_requests if url.startswith(_NASA_FEED_URL)] == [
+        _NASA_FEED_URL,
+        second_page,
+        third_page,
+    ]
+    assert "News feed unavailable: feed=nasa-technology page=3" in caplog.text
+    assert set(await _saved_articles(session_factory, article_urls)) == {daily_url}
+
+    recovery_requests: list[str] = []
+    async with _rss_client(recovery_responses, requested_urls=recovery_requests) as client:
+        assert await collect_news_once(client, session_factory) == CollectionResult(6, 3, ())
+
+    assert [url for url in recovery_requests if url.startswith(_NASA_FEED_URL)] == [
+        _NASA_FEED_URL,
+        second_page,
+        third_page,
+        empty_page,
+    ]
+    assert set(await _saved_articles(session_factory, article_urls)) == article_urls
+
+
+async def test_nasa_saves_new_items_from_page_with_known_url_and_stops(
+    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """Известная ссылка завершает обход NASA, но новые статьи с той же страницы сохраняются."""
+    run_id = uuid4().hex
+    known_url = f"https://www.nasa.gov/{run_id}/known/"
+    new_url = f"https://www.nasa.gov/{run_id}/new/"
+    article_urls.update({known_url, new_url})
+    responses = {feed.url: _rss() for feed in _DAILY_FEEDS} | {
+        _NASA_FEED_URL: _rss(_item(known_url), _item(new_url))
+    }
+
+    async with session_factory.begin() as session:
+        session.add(
+            NewsArticle(
+                url=known_url,
+                source="NASA",
+                title="Already saved",
+                published_at=datetime(2026, 12, 12, tzinfo=UTC),
+            )
+        )
+    async with _rss_client(responses) as client:
+        assert await collect_news_once(client, session_factory) == CollectionResult(6, 1, ())
+
+    saved = await _saved_articles(session_factory, article_urls)
+    assert saved[known_url].title == "Already saved"
+    assert saved[new_url].title == "Sample"
