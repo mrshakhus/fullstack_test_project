@@ -5,7 +5,7 @@ from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app import main
-from app.config.base import ApiSettings, Settings
+from app.config.base import ApiSettings, NewsWorkerSettings, Settings
 from app.db.session import Database
 
 
@@ -88,24 +88,28 @@ def test_api_settings_reject_invalid_signing_keys(
 
 
 @pytest.mark.parametrize("value", [None, "", "  "], ids=["unset", "empty", "blank"])
-def test_api_settings_allow_no_cloudflare_credentials(
-    api_settings: ApiSettings, monkeypatch: pytest.MonkeyPatch, value: str | None
+def test_news_worker_settings_allow_no_cloudflare_credentials(
+    synthetic_worker_settings: NewsWorkerSettings,
+    monkeypatch: pytest.MonkeyPatch,
+    value: str | None,
 ) -> None:
-    """Отсутствующие и пустые настройки Workers AI не мешают загрузке настроек API."""
+    """Отсутствующие и пустые настройки Workers AI не мешают загрузке воркера."""
     if value is not None:
         monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", value)
         monkeypatch.setenv("CLOUDFLARE_API_TOKEN", value)
 
-    settings = ApiSettings.model_validate(
-        api_settings.model_dump(exclude={"cloudflare_account_id", "cloudflare_api_token"})
+    settings = NewsWorkerSettings.model_validate(
+        synthetic_worker_settings.model_dump(
+            exclude={"cloudflare_account_id", "cloudflare_api_token"}
+        )
     )
 
     assert settings.cloudflare_account_id is None
     assert settings.cloudflare_api_token is None
 
 
-def test_api_settings_read_cloudflare_credentials_and_mask_token(
-    api_settings: ApiSettings, monkeypatch: pytest.MonkeyPatch
+def test_news_worker_settings_read_cloudflare_credentials_and_mask_token(
+    synthetic_worker_settings: NewsWorkerSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Account ID и токен читаются из окружения, токен не раскрывается в repr."""
     account_id = "synthetic-account-id"
@@ -113,8 +117,10 @@ def test_api_settings_read_cloudflare_credentials_and_mask_token(
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", account_id)
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", token)
 
-    settings = ApiSettings.model_validate(
-        api_settings.model_dump(exclude={"cloudflare_account_id", "cloudflare_api_token"})
+    settings = NewsWorkerSettings.model_validate(
+        synthetic_worker_settings.model_dump(
+            exclude={"cloudflare_account_id", "cloudflare_api_token"}
+        )
     )
 
     assert settings.cloudflare_account_id == account_id

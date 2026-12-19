@@ -38,10 +38,19 @@ class Settings(BaseSettings):
 
 
 class ApiSettings(Settings):
-    """Конфигурация API: ключ гостевой сессии и необязательные настройки Workers AI."""
+    """Конфигурация API: настройки БД и параметры гостевых сессий."""
 
     guest_session_secret: SecretStr = Field(min_length=32)
     guest_session_secure: bool = True
+
+    @property
+    def guest_session_key(self) -> bytes:
+        return self.guest_session_secret.get_secret_value().encode("utf-8")
+
+
+class NewsWorkerSettings(Settings):
+    """Конфигурация воркера новостей: настройки БД и необязательные параметры Workers AI."""
+
     cloudflare_account_id: str | None = None
     cloudflare_api_token: SecretStr | None = None
 
@@ -59,10 +68,6 @@ class ApiSettings(Settings):
             return None
         return value
 
-    @property
-    def guest_session_key(self) -> bytes:
-        return self.guest_session_secret.get_secret_value().encode("utf-8")
-
 
 class _RuntimeSettings(Settings):
     """Рабочая конфигурация dotenv; чтение отложено до загрузки настроек."""
@@ -71,6 +76,10 @@ class _RuntimeSettings(Settings):
 
 
 class _RuntimeApiSettings(ApiSettings):
+    model_config = SettingsConfigDict(env_file=_ENV_FILE)
+
+
+class _RuntimeNewsWorkerSettings(NewsWorkerSettings):
     model_config = SettingsConfigDict(env_file=_ENV_FILE)
 
 
@@ -86,3 +95,8 @@ def load_settings() -> Settings:
 def load_api_settings() -> ApiSettings:
     """Читает и проверяет настройки API при запуске приложения."""
     return _RuntimeApiSettings.model_validate({})
+
+
+def load_news_worker_settings() -> NewsWorkerSettings:
+    """Читает настройки БД и Workers AI для ручного запуска воркера."""
+    return _RuntimeNewsWorkerSettings.model_validate({})

@@ -7,14 +7,14 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.news.ingestion import CollectionResult, collect_news_once
 from app.api.news.rss import create_rss_client
-from app.config.base import load_settings
+from app.config.base import load_news_worker_settings
 from app.db.session import create_database
 
 logger = logging.getLogger(__name__)
 
 
 async def _collect() -> CollectionResult:
-    database = create_database(load_settings())
+    database = create_database(load_news_worker_settings())
     try:
         async with create_rss_client() as client:
             return await collect_news_once(client, database.session_maker)

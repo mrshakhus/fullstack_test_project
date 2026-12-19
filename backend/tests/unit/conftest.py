@@ -3,7 +3,7 @@ import os
 import pytest
 from pydantic import SecretStr
 
-from app.config.base import Settings
+from app.config.base import NewsWorkerSettings, Settings
 
 
 @pytest.fixture(autouse=True)
@@ -24,3 +24,8 @@ def synthetic_settings() -> Settings:
         postgres_password=SecretStr("synthetic-password@:/"),
         postgres_db="synthetic_database",
     )
+
+
+@pytest.fixture
+def synthetic_worker_settings(synthetic_settings: Settings) -> NewsWorkerSettings:
+    return NewsWorkerSettings.model_validate(synthetic_settings.model_dump())

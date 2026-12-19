@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from app import news_worker
 from app.api.news.feeds import FEEDS, NASA_TECHNOLOGY_FEED
 from app.api.news.ingestion import CollectionResult
-from app.config.base import Settings
+from app.config.base import NewsWorkerSettings, Settings
 from app.db.session import Database
 
 
@@ -67,7 +67,7 @@ def test_collect_only_fails_without_exposing_database_diagnostics(
 
 
 def test_collect_closes_http_client_and_engine_when_collection_fails(
-    monkeypatch: pytest.MonkeyPatch, synthetic_settings: Settings
+    monkeypatch: pytest.MonkeyPatch, synthetic_worker_settings: NewsWorkerSettings
 ) -> None:
     """При ошибке внутри сбора команда завершается с кодом 1 и закрывает оба ресурса."""
     engine = create_autospec(AsyncEngine, instance=True, spec_set=True)
@@ -90,10 +90,10 @@ def test_collect_closes_http_client_and_engine_when_collection_fails(
         raise SQLAlchemyError("Synthetic collection failure")
 
     def create_test_database(settings: Settings) -> Database:
-        assert settings is synthetic_settings
+        assert settings is synthetic_worker_settings
         return Database(engine, session_factory)
 
-    monkeypatch.setattr(news_worker, "load_settings", lambda: synthetic_settings)
+    monkeypatch.setattr(news_worker, "load_news_worker_settings", lambda: synthetic_worker_settings)
     monkeypatch.setattr(news_worker, "create_database", create_test_database)
     monkeypatch.setattr(news_worker, "create_rss_client", lambda: client)
     monkeypatch.setattr(news_worker, "collect_news_once", fail_collection)
