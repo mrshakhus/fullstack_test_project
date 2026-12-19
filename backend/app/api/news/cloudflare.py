@@ -1,5 +1,7 @@
 import asyncio
 import json
+import logging
+import time
 from collections.abc import Sequence
 from urllib.parse import quote
 
@@ -8,7 +10,11 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 from app.news_topics import NewsTopic
 
-CLOUDFLARE_TIMEOUT_SECONDS = 30.0
+logger = logging.getLogger(__name__)
+
+CLOUDFLARE_TIMEOUT_SECONDS = 60.0
+CLOUDFLARE_MAX_ATTEMPTS = 2
+CLOUDFLARE_RETRY_DELAY_SECONDS = 2.0
 MAX_TITLE_BATCH_SIZE = 20
 _MAX_RESPONSE_BYTES = 256 * 1024
 _MODEL = "@cf/zai-org/glm-4.7-flash"
@@ -154,26 +160,45 @@ async def _request_body(
     headers: dict[str, str],
     payload: dict[str, object],
 ) -> bytearray:
-    """Отправляет запрос и читает ограниченное по размеру тело ответа."""
-    body = bytearray()
-    try:
-        async with (
-            asyncio.timeout(CLOUDFLARE_TIMEOUT_SECONDS),
-            client.stream("POST", url, headers=headers, json=payload) as response,
-        ):
-            if not response.is_success:
-                raise CloudflareNewsTopicError("Cloudflare request was rejected")
-            async for chunk in response.aiter_bytes():
-                if len(body) + len(chunk) > _MAX_RESPONSE_BYTES:
-                    raise CloudflareNewsTopicError("Cloudflare response is too large")
-                body.extend(chunk)
-    except CloudflareNewsTopicError:
-        raise
-    except (httpx.HTTPError, TimeoutError) as error:
-        raise CloudflareNewsTopicError(
-            f"Cloudflare request failed: {type(error).__name__}"
-        ) from None
-    return body
+    """Отправляет запрос и читает тело ответа, повторяя тайм-аут и сетевые сбои."""
+    attempt = 0
+    while True:
+        attempt += 1
+        body = bytearray()
+        started = time.monotonic()
+        try:
+            async with (
+                asyncio.timeout(CLOUDFLARE_TIMEOUT_SECONDS),
+                client.stream("POST", url, headers=headers, json=payload) as response,
+            ):
+                if not response.is_success:
+                    raise CloudflareNewsTopicError("Cloudflare request was rejected")
+                async for chunk in response.aiter_bytes():
+                    if len(body) + len(chunk) > _MAX_RESPONSE_BYTES:
+                        raise CloudflareNewsTopicError("Cloudflare response is too large")
+                    body.extend(chunk)
+        except CloudflareNewsTopicError:
+            raise
+        except (httpx.HTTPError, TimeoutError) as error:
+            logger.warning(
+                "Cloudflare AI request failed: attempt=%d/%d elapsed_s=%.1f reason=%s",
+                attempt,
+                CLOUDFLARE_MAX_ATTEMPTS,
+                time.monotonic() - started,
+                type(error).__name__,
+            )
+            if attempt >= CLOUDFLARE_MAX_ATTEMPTS:
+                raise CloudflareNewsTopicError(
+                    f"Cloudflare request failed after {attempt} attempts: {type(error).__name__}"
+                ) from None
+            await asyncio.sleep(CLOUDFLARE_RETRY_DELAY_SECONDS)
+        else:
+            logger.info(
+                "Cloudflare AI response: attempt=%d elapsed_s=%.1f",
+                attempt,
+                time.monotonic() - started,
+            )
+            return body
 
 
 def _parse_response(body: bytearray, expected_count: int) -> list[tuple[NewsTopic, ...]]:

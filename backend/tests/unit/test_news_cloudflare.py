@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 
 import httpx
 import pytest
@@ -69,6 +70,25 @@ async def test_get_news_topics_for_titles_sends_only_temporary_ids_and_headlines
     assert result == [(NewsTopic.ENERGY, NewsTopic.ENGINEERING_AND_TECHNOLOGY), ()]
 
 
+async def test_get_news_topics_for_titles_logs_response_duration(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """После успешного ответа Workers AI логируется длительность запроса в секундах."""
+    caplog.set_level("INFO", logger="app.api.news.cloudflare")
+    content = json.dumps({"items": [{"id": 1, "topics": []}]})
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=_provider_response(content))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        assert await get_news_topics_for_titles(
+            client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+        ) == [()]
+
+    assert len(caplog.messages) == 1
+    assert re.fullmatch(r"Cloudflare AI response: attempt=1 elapsed_s=\d+\.\d", caplog.messages[0])
+
+
 async def test_get_news_topics_for_titles_returns_empty_list_without_request() -> None:
     """Пустой список заголовков не требует запроса к Workers AI."""
 
@@ -134,10 +154,13 @@ async def test_get_news_topics_for_titles_accepts_maximum_batch_size() -> None:
 
 
 async def test_get_news_topics_for_titles_rejects_http_error_without_leaking_details() -> None:
-    """HTTP-ошибка Cloudflare не раскрывает токен, заголовок и тело ответа."""
+    """HTTP-ошибка Cloudflare не раскрывает токен, заголовок и тело ответа и не повторяется."""
     title = "Sensitive public headline"
+    attempts = 0
 
     def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
         return httpx.Response(429, text="provider-body-marker")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
@@ -146,6 +169,7 @@ async def test_get_news_topics_for_titles_rejects_http_error_without_leaking_det
                 client, [title], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
             )
 
+    assert attempts == 1
     message = str(error.value)
     assert _API_TOKEN.get_secret_value() not in message
     assert title not in message
@@ -166,19 +190,28 @@ async def test_get_news_topics_for_titles_rejects_oversized_response() -> None:
             )
 
 
-async def test_get_news_topics_for_titles_wraps_transport_errors_without_leaking_details() -> None:
-    """Сетевая ошибка превращается в безопасное сообщение без деталей запроса."""
+async def test_get_news_topics_for_titles_wraps_transport_errors_without_leaking_details(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Сетевая ошибка повторяется один раз и не раскрывает деталей запроса."""
+    monkeypatch.setattr(cloudflare, "CLOUDFLARE_RETRY_DELAY_SECONDS", 0.0)
     title = "Sensitive public headline"
+    attempts = 0
 
     def fail_request(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
         raise httpx.ConnectError("connect diagnostic with secret-token-value", request=request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(fail_request)) as client:
-        with pytest.raises(CloudflareNewsTopicError, match="request failed: ConnectError") as error:
+        with pytest.raises(
+            CloudflareNewsTopicError, match="request failed after 2 attempts: ConnectError"
+        ) as error:
             await get_news_topics_for_titles(
                 client, [title], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
             )
 
+    assert attempts == 2
     message = str(error.value)
     assert _API_TOKEN.get_secret_value() not in message
     assert title not in message
@@ -186,18 +219,60 @@ async def test_get_news_topics_for_titles_wraps_transport_errors_without_leaking
 
 
 async def test_get_news_topics_for_titles_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Превышение общего времени запроса даёт безопасную ошибку."""
+    """Превышение времени запроса на обеих попытках даёт безопасную ошибку."""
     monkeypatch.setattr(cloudflare, "CLOUDFLARE_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(cloudflare, "CLOUDFLARE_RETRY_DELAY_SECONDS", 0.0)
+    attempts = 0
 
     async def slow_response(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
         await asyncio.sleep(0.1)
         return httpx.Response(200)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(slow_response)) as client:
-        with pytest.raises(CloudflareNewsTopicError, match="request failed: TimeoutError"):
+        with pytest.raises(
+            CloudflareNewsTopicError, match="request failed after 2 attempts: TimeoutError"
+        ):
             await get_news_topics_for_titles(
                 client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
             )
+
+    assert attempts == 2
+
+
+async def test_get_news_topics_for_titles_retries_timeout_then_succeeds(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """После тайм-аута первой попытки запрос повторяется и возвращает темы."""
+    monkeypatch.setattr(cloudflare, "CLOUDFLARE_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(cloudflare, "CLOUDFLARE_RETRY_DELAY_SECONDS", 0.0)
+    caplog.set_level("INFO", logger="app.api.news.cloudflare")
+    content = json.dumps({"items": [{"id": 1, "topics": ["energy"]}]})
+    attempts = 0
+
+    async def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            await asyncio.sleep(0.1)
+        return httpx.Response(200, content=_provider_response(content))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+        result = await get_news_topics_for_titles(
+            client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+        )
+
+    assert result == [(NewsTopic.ENERGY,)]
+    assert attempts == 2
+    assert len(caplog.messages) == 2
+    assert re.fullmatch(
+        r"Cloudflare AI request failed: attempt=1/2 elapsed_s=\d+\.\d reason=TimeoutError",
+        caplog.messages[0],
+    )
+    assert re.fullmatch(r"Cloudflare AI response: attempt=2 elapsed_s=\d+\.\d", caplog.messages[1])
+    assert _API_TOKEN.get_secret_value() not in caplog.text
+    assert "Headline" not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -210,9 +285,12 @@ async def test_get_news_topics_for_titles_times_out(monkeypatch: pytest.MonkeyPa
     ],
 )
 async def test_get_news_topics_for_titles_rejects_invalid_outer_response(body: bytes) -> None:
-    """Некорректная оболочка ответа Workers AI отклоняет всю пачку."""
+    """Некорректная оболочка ответа Workers AI отклоняет всю пачку и не повторяется."""
+    attempts = 0
 
     def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
         return httpx.Response(200, content=body)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
@@ -220,6 +298,8 @@ async def test_get_news_topics_for_titles_rejects_invalid_outer_response(body: b
             await get_news_topics_for_titles(
                 client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
             )
+
+    assert attempts == 1
 
 
 @pytest.mark.parametrize(
@@ -279,10 +359,13 @@ async def test_get_news_topics_for_titles_rejects_invalid_outer_response(body: b
 async def test_get_news_topics_for_titles_rejects_invalid_topic_content(
     headline_count: int, content: str, message: str
 ) -> None:
-    """Невалидное содержимое ответа модели отклоняет всю пачку."""
+    """Невалидное содержимое ответа модели отклоняет всю пачку и не повторяется."""
     titles = [f"Headline {index}" for index in range(1, headline_count + 1)]
+    attempts = 0
 
     def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
         return httpx.Response(200, content=_provider_response(content))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
@@ -290,6 +373,8 @@ async def test_get_news_topics_for_titles_rejects_invalid_topic_content(
             await get_news_topics_for_titles(
                 client, titles, account_id=_ACCOUNT_ID, api_token=_API_TOKEN
             )
+
+    assert attempts == 1
 
 
 async def test_create_cloudflare_client_configures_safe_transport() -> None:
