@@ -14,6 +14,7 @@ from app.api.news.ingestion import (
 )
 from app.api.news.rss import create_rss_client
 from app.config.base import NewsWorkerSettings, load_news_worker_settings
+from app.config.color_logging import ColorFormatter
 from app.db.session import create_database
 
 logger = logging.getLogger(__name__)
@@ -93,6 +94,13 @@ async def _run_process_only(max_batches: int | None) -> NewsTopicAssignmentResul
         await database.engine.dispose()
 
 
+def _configure_logging() -> None:
+    """Настраивает консольный вывод воркера с цветом по уровню."""
+    handler = logging.StreamHandler()
+    handler.setFormatter(ColorFormatter("%(levelname)s %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
+
+
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     """Разбирает режим запуска и ограничение пачек из аргументов командной строки."""
     parser = argparse.ArgumentParser(description="Collect and label RSS news in PostgreSQL.")
@@ -125,7 +133,7 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    _configure_logging()
 
     if args.collect_only:
         try:

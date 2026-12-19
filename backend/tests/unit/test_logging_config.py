@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import subprocess
 import sys
@@ -57,6 +58,8 @@ def test_backend_logging_sends_module_messages_to_stderr_without_duplicates(tmp_
         path_index = uvicorn_command.index("--log-config") + 1
         uvicorn_command[path_index] = str(_BACKEND / uvicorn_command[path_index])
 
+    environment = os.environ.copy()
+    environment.pop("NO_COLOR", None)
     result = subprocess.run(
         [sys.executable, "-I", "-B", "-c", _LOGGING_PROBE, str(_BACKEND), *uvicorn_command[1:]],
         cwd=tmp_path,
@@ -64,10 +67,13 @@ def test_backend_logging_sends_module_messages_to_stderr_without_duplicates(tmp_
         text=True,
         timeout=10,
         check=False,
+        env=environment,
     )
 
     assert result.returncode == 0, result.stderr
-    lines = result.stderr.splitlines()
+    raw_lines = result.stderr.splitlines()
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    lines = [ansi.sub("", line) for line in raw_lines]
     expected_messages = [
         "INFO app.api.news.service: News info probe",
         "WARNING app.api.news.service: News warning probe",
@@ -78,9 +84,12 @@ def test_backend_logging_sends_module_messages_to_stderr_without_duplicates(tmp_
         "method=DELETE path=<redacted> status=204",
         "INFO uvicorn.access: client_ip=- method=OTHER path=<redacted> status=404",
     ]
-    assert len(lines) == len(expected_messages), result.stderr
+    assert len(raw_lines) == len(expected_messages), result.stderr
     timestamp = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} "
     for line, message in zip(lines, expected_messages, strict=True):
         assert re.fullmatch(timestamp + re.escape(message), line)
+    assert "\x1b[32mINFO\x1b[0m app.api.news.service: News info probe" in result.stderr
+    assert "\x1b[33mWARNING\x1b[0m app.api.news.service: News warning probe" in result.stderr
+    assert "\x1b[31mERROR\x1b[0m uvicorn.error: Uvicorn error probe" in result.stderr
     assert result.stdout == ""
     assert not (tmp_path / "logs.log").exists()
