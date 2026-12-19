@@ -7,6 +7,11 @@ import pytest
 import pytest_asyncio
 
 from app.api.news import rss
+from app.api.news.feeds import (
+    NASA_TECHNOLOGY_FEED,
+    SCIENCEDAILY_SCIENCE_FEED,
+    SCIENCEDAILY_TECHNOLOGY_FEED,
+)
 from app.api.news.schemas import FeedStatus
 from app.main import create_app
 
@@ -45,7 +50,7 @@ def _feed_statuses(
             )
         ),
         {
-            "id": "nasa-technology",
+            "id": NASA_TECHNOLOGY_FEED.id,
             "source": "NASA",
             "rss_category": "technology",
             "status": nasa.value,
@@ -448,8 +453,8 @@ async def test_news_keeps_separate_statuses_for_two_feeds_with_the_same_rss_cate
         for feed in api_response.json()["feeds"]
         if feed["rss_category"] == "technology"
     ] == [
-        ("sciencedaily-technology", FeedStatus.OK.value),
-        ("nasa-technology", FeedStatus.UNAVAILABLE.value),
+        (SCIENCEDAILY_TECHNOLOGY_FEED.id, FeedStatus.OK.value),
+        (NASA_TECHNOLOGY_FEED.id, FeedStatus.UNAVAILABLE.value),
     ]
 
 
@@ -563,7 +568,8 @@ async def test_news_stops_reading_when_a_stream_exceeds_the_size_limit(
         "feeds": _feed_statuses(science=FeedStatus.UNAVAILABLE),
     }
     assert caplog.messages == [
-        "News feed unavailable: feed=sciencedaily-science reason=Feed size limit exceeded"
+        f"News feed unavailable: feed={SCIENCEDAILY_SCIENCE_FEED.id} "
+        "reason=Feed size limit exceeded"
     ]
 
 
@@ -590,7 +596,9 @@ async def test_news_does_not_log_raw_transport_errors(
         "items": [],
         "feeds": _feed_statuses(science=FeedStatus.UNAVAILABLE),
     }
-    assert caplog.messages == ["News feed unavailable: feed=sciencedaily-science reason=ReadError"]
+    assert caplog.messages == [
+        f"News feed unavailable: feed={SCIENCEDAILY_SCIENCE_FEED.id} reason=ReadError"
+    ]
 
 
 @pytest.mark.parametrize("view", [None, "candidates"], ids=["default", "candidates"])

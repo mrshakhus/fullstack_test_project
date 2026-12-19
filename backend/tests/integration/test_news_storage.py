@@ -12,7 +12,12 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.news.cloudflare import MAX_TITLE_BATCH_SIZE, CloudflareNewsTopicError
-from app.api.news.feeds import FEEDS, NASA_TECHNOLOGY_FEED
+from app.api.news.feeds import (
+    FEEDS,
+    NASA_TECHNOLOGY_FEED,
+    SCIENCEDAILY_HEALTH_FEED,
+    SCIENCEDAILY_SCIENCE_FEED,
+)
 from app.api.news.ingestion import (
     CollectionResult,
     NewsTopicAssignmentResult,
@@ -217,9 +222,9 @@ async def test_repeated_collection_preserves_deduplicated_article_and_news_topic
         ),
     }
     expected_links = {
-        shared_url: {"sciencedaily-science", "sciencedaily-health"},
-        first_url: {"sciencedaily-science"},
-        second_url: {"sciencedaily-health"},
+        shared_url: {SCIENCEDAILY_SCIENCE_FEED.id, SCIENCEDAILY_HEALTH_FEED.id},
+        first_url: {SCIENCEDAILY_SCIENCE_FEED.id},
+        second_url: {SCIENCEDAILY_HEALTH_FEED.id},
     }
 
     async with _rss_client(first_responses) as client:
@@ -290,10 +295,10 @@ async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(
         second_page,
         third_page,
     ]
-    assert "News feed unavailable: feed=nasa-technology page=3" in caplog.text
+    assert f"News feed unavailable: feed={NASA_TECHNOLOGY_FEED.id} page=3" in caplog.text
     assert set(await _saved_articles(session_factory, article_urls)) == {daily_url}
     assert await _saved_links(session_factory, article_urls) == {
-        daily_url: {"sciencedaily-science"}
+        daily_url: {SCIENCEDAILY_SCIENCE_FEED.id}
     }
     statuses = await _saved_feed_statuses(session_factory)
     assert {feed_id: status.status for feed_id, status in statuses.items()} == {
@@ -313,7 +318,7 @@ async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(
     ]
     assert set(await _saved_articles(session_factory, article_urls)) == article_urls
     assert await _saved_links(session_factory, article_urls) == {
-        daily_url: {"sciencedaily-science"},
+        daily_url: {SCIENCEDAILY_SCIENCE_FEED.id},
         **{url: {NASA_TECHNOLOGY_FEED.id} for url in nasa_urls},
     }
     statuses = await _saved_feed_statuses(session_factory)
@@ -374,13 +379,13 @@ async def test_unavailable_sciencedaily_feed_updates_only_own_status_and_links(
     async with _rss_client(responses) as client:
         result = await collect_news_once(client, session_factory)
 
-    assert result == CollectionResult(5, 1, ("sciencedaily-science",))
+    assert result == CollectionResult(5, 1, (SCIENCEDAILY_SCIENCE_FEED.id,))
     assert set(await _saved_articles(session_factory, article_urls)) == {health_url}
     assert await _saved_links(session_factory, article_urls) == {
-        health_url: {"sciencedaily-health"}
+        health_url: {SCIENCEDAILY_HEALTH_FEED.id}
     }
     expected_statuses = {feed.id: FeedStatus.OK.value for feed in FEEDS}
-    expected_statuses["sciencedaily-science"] = FeedStatus.UNAVAILABLE.value
+    expected_statuses[SCIENCEDAILY_SCIENCE_FEED.id] = FeedStatus.UNAVAILABLE.value
     statuses = await _saved_feed_statuses(session_factory)
     assert {feed_id: status.status for feed_id, status in statuses.items()} == expected_statuses
 
