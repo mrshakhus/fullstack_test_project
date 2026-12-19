@@ -349,9 +349,12 @@ async def test_assigned_empty_news_topics_are_not_selected_again(
 
 
 async def test_cloudflare_failure_keeps_news_topics_null_and_retry_succeeds(
-    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """После сбоя Cloudflare статья остаётся NULL, а повторный проход её размечает."""
+    caplog.set_level("INFO", logger="app.api.news.ingestion")
     run_id = uuid4().hex
     url = f"https://www.nasa.gov/{run_id}/retry/"
     article_urls.add(url)
@@ -371,6 +374,15 @@ async def test_cloudflare_failure_keeps_news_topics_null_and_retry_succeeds(
                 max_batches=1,
             )
     assert (await _saved_articles(session_factory, article_urls))[url].news_topics is None
+    ingestion_logs = [
+        record.getMessage() for record in caplog.records if record.name == "app.api.news.ingestion"
+    ]
+    assert ingestion_logs == [
+        "News topic batch failed: batch=1 reason=CloudflareNewsTopicError "
+        "detail=Cloudflare request was rejected"
+    ]
+    assert _CLOUDFLARE_TOKEN.get_secret_value() not in caplog.text
+    assert "Solar battery breakthrough" not in caplog.text
 
     requested_titles: list[str] = []
     async with _cloudflare_client(
@@ -387,6 +399,7 @@ async def test_cloudflare_failure_keeps_news_topics_null_and_retry_succeeds(
     assert retry == NewsTopicAssignmentResult(batches_processed=1, articles_updated=1)
     assert requested_titles == ["Solar battery breakthrough"]
     assert (await _saved_articles(session_factory, article_urls))[url].news_topics == ["energy"]
+    assert "News topic batch assigned: batch=1 articles_updated=1" in caplog.text
 
 
 async def test_assign_news_topics_respects_max_batches(
@@ -442,9 +455,12 @@ async def test_assign_news_topics_respects_max_batches(
 
 
 async def test_assign_news_topics_processes_all_pending_without_batch_limit(
-    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Без max_batches размечаются все ожидающие статьи в нескольких пачках подряд."""
+    caplog.set_level("INFO", logger="app.api.news.ingestion")
     run_id = uuid4().hex
     urls = [f"https://www.nasa.gov/{run_id}/{index}/" for index in range(MAX_TITLE_BATCH_SIZE + 1)]
     article_urls.update(urls)
@@ -474,3 +490,7 @@ async def test_assign_news_topics_processes_all_pending_without_batch_limit(
     assert sorted(requested_titles) == sorted(topics_by_title)
     saved = await _saved_articles(session_factory, article_urls)
     assert all(article.news_topics == [] for article in saved.values())
+    assert [record.getMessage() for record in caplog.records] == [
+        f"News topic batch assigned: batch=1 articles_updated={MAX_TITLE_BATCH_SIZE}",
+        "News topic batch assigned: batch=2 articles_updated=1",
+    ]

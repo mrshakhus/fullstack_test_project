@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -8,11 +9,17 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.news.cloudflare import MAX_TITLE_BATCH_SIZE, get_news_topics_for_titles
+from app.api.news.cloudflare import (
+    MAX_TITLE_BATCH_SIZE,
+    CloudflareNewsTopicError,
+    get_news_topics_for_titles,
+)
 from app.api.news.feeds import FEEDS, NASA_TECHNOLOGY_FEED
 from app.api.news.rss import RssItem, load_feed
 from app.db.models import NewsArticle
 from app.news_topics import NewsTopic
+
+logger = logging.getLogger(__name__)
 
 _NASA_LAST_PAGE = 6
 _NASA_MAX_NEW_ARTICLES = 60
@@ -220,14 +227,29 @@ async def assign_pending_news_topics(
         articles = await _load_pending_articles(sessions)
         if not articles:
             break
-        assigned = await get_news_topics_for_titles(
-            client,
-            [title for _, title in articles],
-            account_id=account_id,
-            api_token=api_token,
-        )
-        articles_updated += await _save_assigned_topics(sessions, articles, assigned)
+        try:
+            assigned = await get_news_topics_for_titles(
+                client,
+                [title for _, title in articles],
+                account_id=account_id,
+                api_token=api_token,
+            )
+        except CloudflareNewsTopicError as error:
+            logger.error(
+                "News topic batch failed: batch=%d reason=%s detail=%s",
+                batches_processed + 1,
+                type(error).__name__,
+                error,
+            )
+            raise
+        updated = await _save_assigned_topics(sessions, articles, assigned)
+        articles_updated += updated
         batches_processed += 1
+        logger.info(
+            "News topic batch assigned: batch=%d articles_updated=%d",
+            batches_processed,
+            updated,
+        )
 
     return NewsTopicAssignmentResult(
         batches_processed=batches_processed,
