@@ -8,10 +8,10 @@ from pydantic import SecretStr
 from app.api.news import cloudflare
 from app.api.news.cloudflare import (
     CLOUDFLARE_TIMEOUT_SECONDS,
-    MAX_LABEL_BATCH_SIZE,
-    CloudflareLabelError,
+    MAX_TITLE_BATCH_SIZE,
+    CloudflareNewsTopicError,
     create_cloudflare_client,
-    label_titles,
+    get_news_topics_for_titles,
 )
 from app.news_topics import NewsTopic
 
@@ -24,7 +24,7 @@ def _provider_response(content: str) -> bytes:
     return json.dumps({"choices": [{"message": {"content": content}}]}).encode()
 
 
-async def test_label_titles_sends_only_temporary_ids_and_headlines() -> None:
+async def test_get_news_topics_for_titles_sends_only_temporary_ids_and_headlines() -> None:
     """Запрос содержит только ID и заголовки, а ответ возвращается в порядке входа."""
     titles = ['Battery "breakthrough"', "Учёные изучили сон"]
 
@@ -62,19 +62,26 @@ async def test_label_titles_sends_only_temporary_ids_and_headlines() -> None:
         return httpx.Response(200, content=_provider_response(content))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        result = await label_titles(client, titles, account_id=_ACCOUNT_ID, api_token=_API_TOKEN)
+        result = await get_news_topics_for_titles(
+            client, titles, account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+        )
 
     assert result == [(NewsTopic.ENERGY, NewsTopic.ENGINEERING_AND_TECHNOLOGY), ()]
 
 
-async def test_label_titles_returns_empty_list_without_request() -> None:
+async def test_get_news_topics_for_titles_returns_empty_list_without_request() -> None:
     """Пустой список заголовков не требует запроса к Workers AI."""
 
     def reject_request(request: httpx.Request) -> httpx.Response:
         raise AssertionError(f"Unexpected request: {request.url}")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(reject_request)) as client:
-        assert await label_titles(client, [], account_id=_ACCOUNT_ID, api_token=_API_TOKEN) == []
+        assert (
+            await get_news_topics_for_titles(
+                client, [], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+            )
+            == []
+        )
 
 
 @pytest.mark.parametrize(
@@ -84,7 +91,7 @@ async def test_label_titles_returns_empty_list_without_request() -> None:
         pytest.param("   ", ["Valid headline"], "account ID is required", id="blank-account-id"),
         pytest.param(
             _ACCOUNT_ID,
-            [f"Headline {index}" for index in range(MAX_LABEL_BATCH_SIZE + 1)],
+            [f"Headline {index}" for index in range(MAX_TITLE_BATCH_SIZE + 1)],
             "At most 20 titles are allowed per batch",
             id="too-many-titles",
         ),
@@ -93,7 +100,7 @@ async def test_label_titles_returns_empty_list_without_request() -> None:
         ),
     ],
 )
-async def test_label_titles_rejects_invalid_input_without_request(
+async def test_get_news_topics_for_titles_rejects_invalid_input_without_request(
     account_id: str, titles: list[str], message: str
 ) -> None:
     """Неверный вход отклоняется до отправки запроса в Cloudflare."""
@@ -103,12 +110,14 @@ async def test_label_titles_rejects_invalid_input_without_request(
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(reject_request)) as client:
         with pytest.raises(ValueError, match=message):
-            await label_titles(client, titles, account_id=account_id, api_token=_API_TOKEN)
+            await get_news_topics_for_titles(
+                client, titles, account_id=account_id, api_token=_API_TOKEN
+            )
 
 
-async def test_label_titles_accepts_maximum_batch_size() -> None:
+async def test_get_news_topics_for_titles_accepts_maximum_batch_size() -> None:
     """Пачка ровно из 20 заголовков допустима и размечается целиком."""
-    titles = [f"Headline {index}" for index in range(1, MAX_LABEL_BATCH_SIZE + 1)]
+    titles = [f"Headline {index}" for index in range(1, MAX_TITLE_BATCH_SIZE + 1)]
     content = json.dumps(
         {"items": [{"id": index, "topics": []} for index in range(1, len(titles) + 1)]}
     )
@@ -117,12 +126,14 @@ async def test_label_titles_accepts_maximum_batch_size() -> None:
         return httpx.Response(200, content=_provider_response(content))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        result = await label_titles(client, titles, account_id=_ACCOUNT_ID, api_token=_API_TOKEN)
+        result = await get_news_topics_for_titles(
+            client, titles, account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+        )
 
-    assert result == [()] * MAX_LABEL_BATCH_SIZE
+    assert result == [()] * MAX_TITLE_BATCH_SIZE
 
 
-async def test_label_titles_rejects_http_error_without_leaking_details() -> None:
+async def test_get_news_topics_for_titles_rejects_http_error_without_leaking_details() -> None:
     """HTTP-ошибка Cloudflare не раскрывает токен, заголовок и тело ответа."""
     title = "Sensitive public headline"
 
@@ -130,8 +141,10 @@ async def test_label_titles_rejects_http_error_without_leaking_details() -> None
         return httpx.Response(429, text="provider-body-marker")
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        with pytest.raises(CloudflareLabelError, match="rejected") as error:
-            await label_titles(client, [title], account_id=_ACCOUNT_ID, api_token=_API_TOKEN)
+        with pytest.raises(CloudflareNewsTopicError, match="rejected") as error:
+            await get_news_topics_for_titles(
+                client, [title], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+            )
 
     message = str(error.value)
     assert _API_TOKEN.get_secret_value() not in message
@@ -139,7 +152,7 @@ async def test_label_titles_rejects_http_error_without_leaking_details() -> None
     assert "provider-body-marker" not in message
 
 
-async def test_label_titles_rejects_oversized_response() -> None:
+async def test_get_news_topics_for_titles_rejects_oversized_response() -> None:
     """Ответ больше лимита отклоняется до разбора JSON."""
     body = b"x" * (257 * 1024)
 
@@ -147,11 +160,13 @@ async def test_label_titles_rejects_oversized_response() -> None:
         return httpx.Response(200, content=body)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        with pytest.raises(CloudflareLabelError, match="too large"):
-            await label_titles(client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN)
+        with pytest.raises(CloudflareNewsTopicError, match="too large"):
+            await get_news_topics_for_titles(
+                client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+            )
 
 
-async def test_label_titles_wraps_transport_errors_without_leaking_details() -> None:
+async def test_get_news_topics_for_titles_wraps_transport_errors_without_leaking_details() -> None:
     """Сетевая ошибка превращается в безопасное сообщение без деталей запроса."""
     title = "Sensitive public headline"
 
@@ -159,8 +174,10 @@ async def test_label_titles_wraps_transport_errors_without_leaking_details() -> 
         raise httpx.ConnectError("connect diagnostic with secret-token-value", request=request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(fail_request)) as client:
-        with pytest.raises(CloudflareLabelError, match="request failed") as error:
-            await label_titles(client, [title], account_id=_ACCOUNT_ID, api_token=_API_TOKEN)
+        with pytest.raises(CloudflareNewsTopicError, match="request failed") as error:
+            await get_news_topics_for_titles(
+                client, [title], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+            )
 
     message = str(error.value)
     assert _API_TOKEN.get_secret_value() not in message
@@ -168,7 +185,7 @@ async def test_label_titles_wraps_transport_errors_without_leaking_details() -> 
     assert "connect diagnostic" not in message
 
 
-async def test_label_titles_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_get_news_topics_for_titles_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
     """Превышение общего времени запроса даёт безопасную ошибку."""
     monkeypatch.setattr(cloudflare, "CLOUDFLARE_TIMEOUT_SECONDS", 0.01)
 
@@ -177,8 +194,10 @@ async def test_label_titles_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
         return httpx.Response(200)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(slow_response)) as client:
-        with pytest.raises(CloudflareLabelError, match="request failed"):
-            await label_titles(client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN)
+        with pytest.raises(CloudflareNewsTopicError, match="request failed"):
+            await get_news_topics_for_titles(
+                client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+            )
 
 
 @pytest.mark.parametrize(
@@ -190,15 +209,17 @@ async def test_label_titles_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
         pytest.param(b'{"choices":[{"message":{}}]}', id="missing-content"),
     ],
 )
-async def test_label_titles_rejects_invalid_outer_response(body: bytes) -> None:
+async def test_get_news_topics_for_titles_rejects_invalid_outer_response(body: bytes) -> None:
     """Некорректная оболочка ответа Workers AI отклоняет всю пачку."""
 
     def respond(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=body)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        with pytest.raises(CloudflareLabelError, match="invalid response"):
-            await label_titles(client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN)
+        with pytest.raises(CloudflareNewsTopicError, match="invalid response"):
+            await get_news_topics_for_titles(
+                client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+            )
 
 
 @pytest.mark.parametrize(
@@ -255,7 +276,7 @@ async def test_label_titles_rejects_invalid_outer_response(body: bytes) -> None:
         ),
     ],
 )
-async def test_label_titles_rejects_invalid_labeled_content(
+async def test_get_news_topics_for_titles_rejects_invalid_topic_content(
     headline_count: int, content: str, message: str
 ) -> None:
     """Невалидное содержимое ответа модели отклоняет всю пачку."""
@@ -265,8 +286,10 @@ async def test_label_titles_rejects_invalid_labeled_content(
         return httpx.Response(200, content=_provider_response(content))
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
-        with pytest.raises(CloudflareLabelError, match=message):
-            await label_titles(client, titles, account_id=_ACCOUNT_ID, api_token=_API_TOKEN)
+        with pytest.raises(CloudflareNewsTopicError, match=message):
+            await get_news_topics_for_titles(
+                client, titles, account_id=_ACCOUNT_ID, api_token=_API_TOKEN
+            )
 
 
 async def test_create_cloudflare_client_configures_safe_transport() -> None:

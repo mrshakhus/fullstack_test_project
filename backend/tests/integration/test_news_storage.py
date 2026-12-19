@@ -101,7 +101,7 @@ async def test_collects_six_nasa_pages_and_all_sciencedaily_items(
     assert saved[nasa_pages[_NASA_FEED_URL][0]].source == "NASA"
 
 
-async def test_repeated_collection_preserves_deduplicated_article_and_labels(
+async def test_repeated_collection_preserves_deduplicated_article_and_news_topics(
     session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
 ) -> None:
     """Свежая копия побеждает при вставке; повторный сбор не меняет заголовок и метки.

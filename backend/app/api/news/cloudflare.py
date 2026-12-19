@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from app.news_topics import NewsTopic
 
 CLOUDFLARE_TIMEOUT_SECONDS = 30.0
-MAX_LABEL_BATCH_SIZE = 20
+MAX_TITLE_BATCH_SIZE = 20
 _MAX_RESPONSE_BYTES = 256 * 1024
 _MODEL = "@cf/zai-org/glm-4.7-flash"
 _SYSTEM_PROMPT = """
@@ -39,7 +39,7 @@ Use an empty topics array when no topic applies.
 """
 
 
-class CloudflareLabelError(Exception):
+class CloudflareNewsTopicError(Exception):
     """Ошибка разметки без заголовков, токена и деталей ответа Workers AI."""
 
 
@@ -55,17 +55,17 @@ class _CloudflareResponse(BaseModel):
     choices: list[_CloudflareChoice] = Field(min_length=1)
 
 
-class _LabeledItem(BaseModel):
+class _NewsTopicItem(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     id: int
     topics: list[NewsTopic]
 
 
-class _LabeledResponse(BaseModel):
+class _NewsTopicResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    items: list[_LabeledItem]
+    items: list[_NewsTopicItem]
 
 
 def create_cloudflare_client() -> httpx.AsyncClient:
@@ -83,7 +83,7 @@ def create_cloudflare_client() -> httpx.AsyncClient:
     )
 
 
-async def label_titles(
+async def get_news_topics_for_titles(
     client: httpx.AsyncClient,
     titles: Sequence[str],
     *,
@@ -97,7 +97,7 @@ async def label_titles(
 
     Args:
         client: Открытый HTTP-клиент; функция не закрывает его.
-        titles: Публичные заголовки, не больше `MAX_LABEL_BATCH_SIZE`.
+        titles: Публичные заголовки, не больше `MAX_TITLE_BATCH_SIZE`.
         account_id: Идентификатор аккаунта Cloudflare.
         api_token: Токен Workers AI; никогда не попадает в ошибки и логи.
 
@@ -107,12 +107,12 @@ async def label_titles(
     Raises:
         ValueError: Пустой или слишком длинный список, пустой заголовок или
             отсутствующий account_id.
-        CloudflareLabelError: Ошибка HTTP, сети, формата ответа или проверки тем.
+        CloudflareNewsTopicError: Ошибка HTTP, сети, формата ответа или проверки тем.
     """
     if not account_id.strip():
         raise ValueError("Cloudflare account ID is required")
-    if len(titles) > MAX_LABEL_BATCH_SIZE:
-        raise ValueError(f"At most {MAX_LABEL_BATCH_SIZE} titles are allowed per batch")
+    if len(titles) > MAX_TITLE_BATCH_SIZE:
+        raise ValueError(f"At most {MAX_TITLE_BATCH_SIZE} titles are allowed per batch")
     if not titles:
         return []
     if any(not title.strip() for title in titles):
@@ -162,15 +162,15 @@ async def _request_body(
             client.stream("POST", url, headers=headers, json=payload) as response,
         ):
             if not response.is_success:
-                raise CloudflareLabelError("Cloudflare request was rejected")
+                raise CloudflareNewsTopicError("Cloudflare request was rejected")
             async for chunk in response.aiter_bytes():
                 if len(body) + len(chunk) > _MAX_RESPONSE_BYTES:
-                    raise CloudflareLabelError("Cloudflare response is too large")
+                    raise CloudflareNewsTopicError("Cloudflare response is too large")
                 body.extend(chunk)
-    except CloudflareLabelError:
+    except CloudflareNewsTopicError:
         raise
     except (httpx.HTTPError, TimeoutError):
-        raise CloudflareLabelError("Cloudflare request failed") from None
+        raise CloudflareNewsTopicError("Cloudflare request failed") from None
     return body
 
 
@@ -179,24 +179,26 @@ def _parse_response(body: bytearray, expected_count: int) -> list[tuple[NewsTopi
     try:
         response = _CloudflareResponse.model_validate_json(body)
     except ValidationError:
-        raise CloudflareLabelError("Cloudflare returned invalid response") from None
+        raise CloudflareNewsTopicError("Cloudflare returned invalid response") from None
 
     try:
-        labeled = _LabeledResponse.model_validate_json(response.choices[0].message.content)
+        news_topics_response = _NewsTopicResponse.model_validate_json(
+            response.choices[0].message.content
+        )
     except ValidationError:
-        raise CloudflareLabelError("Cloudflare returned invalid content") from None
-    if len(labeled.items) != expected_count:
-        raise CloudflareLabelError("Cloudflare content has invalid items")
+        raise CloudflareNewsTopicError("Cloudflare returned invalid content") from None
+    if len(news_topics_response.items) != expected_count:
+        raise CloudflareNewsTopicError("Cloudflare content has invalid items")
 
     by_id: dict[int, tuple[NewsTopic, ...]] = {}
-    for item in labeled.items:
+    for item in news_topics_response.items:
         if item.id in by_id:
-            raise CloudflareLabelError("Cloudflare item has duplicate id")
+            raise CloudflareNewsTopicError("Cloudflare item has duplicate id")
         if len(set(item.topics)) != len(item.topics):
-            raise CloudflareLabelError("Cloudflare item has duplicate topic")
+            raise CloudflareNewsTopicError("Cloudflare item has duplicate topic")
         by_id[item.id] = tuple(item.topics)
 
     expected_ids = set(range(1, expected_count + 1))
     if set(by_id) != expected_ids:
-        raise CloudflareLabelError("Cloudflare content has unexpected ids")
+        raise CloudflareNewsTopicError("Cloudflare content has unexpected ids")
     return [by_id[index] for index in range(1, expected_count + 1)]
