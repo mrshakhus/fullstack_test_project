@@ -1,3 +1,4 @@
+import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -6,17 +7,26 @@ from xml.sax.saxutils import escape
 import httpx
 import pytest
 import pytest_asyncio
+from pydantic import SecretStr
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.news.cloudflare import MAX_TITLE_BATCH_SIZE, CloudflareNewsTopicError
 from app.api.news.feeds import FEEDS, NASA_TECHNOLOGY_FEED
-from app.api.news.ingestion import CollectionResult, collect_news_once
+from app.api.news.ingestion import (
+    CollectionResult,
+    NewsTopicAssignmentResult,
+    assign_pending_news_topics,
+    collect_news_once,
+)
 from app.db.models import NewsArticle
 
 _NASA_FEED_URL = NASA_TECHNOLOGY_FEED.url
 _DAILY_FEEDS = tuple(feed for feed in FEEDS if feed != NASA_TECHNOLOGY_FEED)
 _SCIENCE_FEED_URL = "https://www.sciencedaily.com/rss/top/science.xml"
 _HEALTH_FEED_URL = "https://www.sciencedaily.com/rss/top/health.xml"
+_CLOUDFLARE_ACCOUNT_ID = "synthetic-account-id"
+_CLOUDFLARE_TOKEN = SecretStr("synthetic-cloudflare-token")
 
 
 @pytest_asyncio.fixture
@@ -54,6 +64,35 @@ def _rss_client(
         return httpx.Response(response.status_code, content=response.content)
 
     return httpx.AsyncClient(transport=httpx.MockTransport(respond))
+
+
+def _cloudflare_client(
+    topics_by_title: dict[str, list[str]], requested_titles: list[str]
+) -> httpx.AsyncClient:
+    def respond(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        user_items = json.loads(body["messages"][1]["content"])["items"]
+        items: list[dict[str, object]] = []
+        for item in user_items:
+            title = item["title"]
+            requested_titles.append(title)
+            items.append({"id": item["id"], "topics": topics_by_title[title]})
+        content = json.dumps({"items": items})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(respond))
+
+
+def _article(
+    url: str, *, title: str, news_topics: list[str] | None = None, hour: int = 8
+) -> NewsArticle:
+    return NewsArticle(
+        url=url,
+        source="NASA",
+        title=title,
+        published_at=datetime(2026, 12, 12, hour, tzinfo=UTC),
+        news_topics=news_topics,
+    )
 
 
 async def _saved_articles(
@@ -230,3 +269,173 @@ async def test_nasa_saves_new_items_from_page_with_known_url_and_stops(
     saved = await _saved_articles(session_factory, article_urls)
     assert saved[known_url].title == "Already saved"
     assert saved[new_url].title == "Sample"
+
+
+async def test_assigns_pending_news_topics_and_preserves_existing(
+    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """Размечаются только статьи с NULL, существующие темы не перезаписываются."""
+    run_id = uuid4().hex
+    battery_url = f"https://www.nasa.gov/{run_id}/battery/"
+    match_url = f"https://www.nasa.gov/{run_id}/match/"
+    existing_url = f"https://www.nasa.gov/{run_id}/existing/"
+    article_urls.update({battery_url, match_url, existing_url})
+    async with session_factory.begin() as session:
+        session.add_all(
+            [
+                _article(battery_url, title="Solar battery breakthrough", hour=8),
+                _article(match_url, title="Local football match", hour=9),
+                _article(existing_url, title="Existing headline", news_topics=["energy"], hour=10),
+            ]
+        )
+    requested_titles: list[str] = []
+    topics_by_title = {
+        "Solar battery breakthrough": ["energy", "engineering_and_technology"],
+        "Local football match": [],
+    }
+
+    async with _cloudflare_client(topics_by_title, requested_titles) as client:
+        result = await assign_pending_news_topics(
+            client,
+            session_factory,
+            account_id=_CLOUDFLARE_ACCOUNT_ID,
+            api_token=_CLOUDFLARE_TOKEN,
+            max_batches=1,
+        )
+
+    assert result == NewsTopicAssignmentResult(batches_processed=1, articles_updated=2)
+    assert sorted(requested_titles) == sorted(topics_by_title)
+    saved = await _saved_articles(session_factory, article_urls)
+    assert saved[battery_url].news_topics == ["energy", "engineering_and_technology"]
+    assert saved[match_url].news_topics == []
+    assert saved[existing_url].news_topics == ["energy"]
+
+
+async def test_assigned_empty_news_topics_are_not_selected_again(
+    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """Сохранённый пустой список тем не выбирается и не отправляется повторно."""
+    run_id = uuid4().hex
+    url = f"https://www.nasa.gov/{run_id}/empty/"
+    article_urls.add(url)
+    async with session_factory.begin() as session:
+        session.add(_article(url, title="Local football match"))
+    requested_titles: list[str] = []
+
+    async with _cloudflare_client({"Local football match": []}, requested_titles) as client:
+        first = await assign_pending_news_topics(
+            client,
+            session_factory,
+            account_id=_CLOUDFLARE_ACCOUNT_ID,
+            api_token=_CLOUDFLARE_TOKEN,
+            max_batches=1,
+        )
+    assert first == NewsTopicAssignmentResult(batches_processed=1, articles_updated=1)
+
+    def reject_request(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected Cloudflare request: {request.url}")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reject_request)) as client:
+        second = await assign_pending_news_topics(
+            client,
+            session_factory,
+            account_id=_CLOUDFLARE_ACCOUNT_ID,
+            api_token=_CLOUDFLARE_TOKEN,
+            max_batches=1,
+        )
+
+    assert second == NewsTopicAssignmentResult(batches_processed=0, articles_updated=0)
+    assert (await _saved_articles(session_factory, article_urls))[url].news_topics == []
+
+
+async def test_cloudflare_failure_keeps_news_topics_null_and_retry_succeeds(
+    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """После сбоя Cloudflare статья остаётся NULL, а повторный проход её размечает."""
+    run_id = uuid4().hex
+    url = f"https://www.nasa.gov/{run_id}/retry/"
+    article_urls.add(url)
+    async with session_factory.begin() as session:
+        session.add(_article(url, title="Solar battery breakthrough"))
+
+    def fail_request(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, text="unavailable")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(fail_request)) as client:
+        with pytest.raises(CloudflareNewsTopicError, match="rejected"):
+            await assign_pending_news_topics(
+                client,
+                session_factory,
+                account_id=_CLOUDFLARE_ACCOUNT_ID,
+                api_token=_CLOUDFLARE_TOKEN,
+                max_batches=1,
+            )
+    assert (await _saved_articles(session_factory, article_urls))[url].news_topics is None
+
+    requested_titles: list[str] = []
+    async with _cloudflare_client(
+        {"Solar battery breakthrough": ["energy"]}, requested_titles
+    ) as client:
+        retry = await assign_pending_news_topics(
+            client,
+            session_factory,
+            account_id=_CLOUDFLARE_ACCOUNT_ID,
+            api_token=_CLOUDFLARE_TOKEN,
+            max_batches=1,
+        )
+
+    assert retry == NewsTopicAssignmentResult(batches_processed=1, articles_updated=1)
+    assert requested_titles == ["Solar battery breakthrough"]
+    assert (await _saved_articles(session_factory, article_urls))[url].news_topics == ["energy"]
+
+
+async def test_assign_news_topics_respects_max_batches(
+    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """
+    За один вызов обрабатывается не больше указанного числа пачек по MAX_TITLE_BATCH_SIZE статей.
+    """
+    run_id = uuid4().hex
+    urls = [f"https://www.nasa.gov/{run_id}/{index}/" for index in range(MAX_TITLE_BATCH_SIZE + 1)]
+    article_urls.update(urls)
+    async with session_factory.begin() as session:
+        session.add_all(
+            [
+                _article(url, title=f"Headline {index}", hour=index % 24)
+                for index, url in enumerate(urls)
+            ]
+        )
+    topics_by_title: dict[str, list[str]] = {
+        f"Headline {index}": [] for index in range(MAX_TITLE_BATCH_SIZE + 1)
+    }
+
+    requested_titles: list[str] = []
+    async with _cloudflare_client(topics_by_title, requested_titles) as client:
+        first = await assign_pending_news_topics(
+            client,
+            session_factory,
+            account_id=_CLOUDFLARE_ACCOUNT_ID,
+            api_token=_CLOUDFLARE_TOKEN,
+            max_batches=1,
+        )
+
+    assert first == NewsTopicAssignmentResult(
+        batches_processed=1, articles_updated=MAX_TITLE_BATCH_SIZE
+    )
+    saved = await _saved_articles(session_factory, article_urls)
+    assert sum(article.news_topics == [] for article in saved.values()) == MAX_TITLE_BATCH_SIZE
+    assert sum(article.news_topics is None for article in saved.values()) == 1
+
+    requested_titles.clear()
+    async with _cloudflare_client(topics_by_title, requested_titles) as client:
+        second = await assign_pending_news_topics(
+            client,
+            session_factory,
+            account_id=_CLOUDFLARE_ACCOUNT_ID,
+            api_token=_CLOUDFLARE_TOKEN,
+            max_batches=1,
+        )
+
+    assert second == NewsTopicAssignmentResult(batches_processed=1, articles_updated=1)
+    saved = await _saved_articles(session_factory, article_urls)
+    assert all(article.news_topics == [] for article in saved.values())

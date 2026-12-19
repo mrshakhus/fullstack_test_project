@@ -1,14 +1,18 @@
 import asyncio
 from dataclasses import dataclass
+from uuid import UUID
 
 import httpx
-from sqlalchemy import select
+from pydantic import SecretStr
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.news.cloudflare import MAX_TITLE_BATCH_SIZE, get_news_topics_for_titles
 from app.api.news.feeds import FEEDS, NASA_TECHNOLOGY_FEED
 from app.api.news.rss import RssItem, load_feed
 from app.db.models import NewsArticle
+from app.news_topics import NewsTopic
 
 _NASA_LAST_PAGE = 6
 _NASA_MAX_NEW_ARTICLES = 60
@@ -22,6 +26,14 @@ class CollectionResult:
     feeds_read: int
     articles_added: int
     unavailable_feeds: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class NewsTopicAssignmentResult:
+    """Итог прохода разметки: обработанные пачки и обновлённые статьи."""
+
+    batches_processed: int
+    articles_updated: int
 
 
 def _keep_newest(items: dict[str, RssItem], item: RssItem) -> None:
@@ -130,4 +142,93 @@ async def collect_news_once(
         feeds_read=len(feeds) - len(unavailable),
         articles_added=added,
         unavailable_feeds=tuple(unavailable),
+    )
+
+
+async def _load_pending_articles(
+    sessions: async_sessionmaker[AsyncSession],
+) -> list[tuple[UUID, str]]:
+    """Читает одну пачку неразмеченных статей и закрывает сессию до HTTP-запроса."""
+    async with sessions() as session:
+        articles = (
+            await session.scalars(
+                select(NewsArticle)
+                .where(NewsArticle.news_topics.is_(None))
+                .order_by(NewsArticle.created_at, NewsArticle.id)
+                .limit(MAX_TITLE_BATCH_SIZE)
+            )
+        ).all()
+        return [(article.id, article.title) for article in articles]
+
+
+async def _save_assigned_topics(
+    sessions: async_sessionmaker[AsyncSession],
+    articles: list[tuple[UUID, str]],
+    assigned: list[tuple[NewsTopic, ...]],
+) -> int:
+    """Записывает темы только в статьи, у которых колонка всё ещё NULL."""
+    updated = 0
+    async with sessions.begin() as session:
+        for (article_id, _), topics in zip(articles, assigned, strict=True):
+            result = await session.scalar(
+                update(NewsArticle)
+                .where(NewsArticle.id == article_id, NewsArticle.news_topics.is_(None))
+                .values(news_topics=[topic.value for topic in topics])
+                .returning(NewsArticle.id)
+            )
+            if result is not None:
+                updated += 1
+    return updated
+
+
+async def assign_pending_news_topics(
+    client: httpx.AsyncClient,
+    sessions: async_sessionmaker[AsyncSession],
+    *,
+    account_id: str,
+    api_token: SecretStr,
+    max_batches: int = 1,
+) -> NewsTopicAssignmentResult:
+    """Размечает ожидающие статьи через Workers AI, не держа транзакцию во время HTTP.
+
+    Каждая пачка читается и обновляется отдельными короткими сессиями. Успешный
+    пустой список тем сохраняется и больше не выбирается; при ошибке Cloudflare
+    оставшиеся статьи сохраняют `NULL`.
+
+    Args:
+        client: Открытый Cloudflare-клиент; функция не закрывает его.
+        sessions: Фабрика коротких сессий чтения и транзакций обновления.
+        account_id: Идентификатор аккаунта Cloudflare.
+        api_token: Токен Workers AI.
+        max_batches: Максимальное число обрабатываемых пачек, не меньше одной.
+
+    Returns:
+        Число обработанных пачек и фактически обновлённых строк.
+
+    Raises:
+        ValueError: `max_batches` меньше единицы.
+        CloudflareNewsTopicError: Ошибка Workers AI; неразмеченные статьи остаются `NULL`.
+        SQLAlchemyError: Ошибка чтения или записи БД.
+    """
+    if max_batches < 1:
+        raise ValueError("max_batches must be positive")
+
+    batches_processed = 0
+    articles_updated = 0
+    for _ in range(max_batches):
+        articles = await _load_pending_articles(sessions)
+        if not articles:
+            break
+        assigned = await get_news_topics_for_titles(
+            client,
+            [title for _, title in articles],
+            account_id=account_id,
+            api_token=api_token,
+        )
+        articles_updated += await _save_assigned_topics(sessions, articles, assigned)
+        batches_processed += 1
+
+    return NewsTopicAssignmentResult(
+        batches_processed=batches_processed,
+        articles_updated=articles_updated,
     )
