@@ -5,12 +5,33 @@ import logging
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api.news.ingestion import CollectionResult, collect_news_once
+from app.api.news.cloudflare import CloudflareNewsTopicError, create_cloudflare_client
+from app.api.news.ingestion import (
+    CollectionResult,
+    NewsTopicAssignmentResult,
+    assign_pending_news_topics,
+    collect_news_once,
+)
 from app.api.news.rss import create_rss_client
 from app.config.base import load_news_worker_settings
 from app.db.session import create_database
 
 logger = logging.getLogger(__name__)
+
+
+class _MissingCloudflareSettingsError(Exception):
+    """Режим --collect-and-process требует account ID и токен Cloudflare."""
+
+
+def _positive_int(value: str) -> int:
+    """Разбирает положительное целое для --max-batches."""
+    try:
+        parsed = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a positive integer") from None
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
 
 
 async def _collect() -> CollectionResult:
@@ -22,25 +43,100 @@ async def _collect() -> CollectionResult:
         await database.engine.dispose()
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Collect RSS news into PostgreSQL.")
-    parser.add_argument(
-        "--collect-only", action="store_true", required=True, help="Run RSS collection once."
-    )
-    parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+async def _run_once(
+    max_batches: int,
+) -> tuple[CollectionResult, NewsTopicAssignmentResult]:
+    settings = load_news_worker_settings()
+    account_id = settings.cloudflare_account_id
+    api_token = settings.cloudflare_api_token
+    if account_id is None or api_token is None:
+        raise _MissingCloudflareSettingsError
+
+    database = create_database(settings)
     try:
-        result = asyncio.run(_collect())
-    except (ValidationError, SQLAlchemyError, OSError) as error:
-        logger.error("News collection failed: reason=%s", type(error).__name__)
+        async with (
+            create_rss_client() as rss_client,
+            create_cloudflare_client() as cloudflare_client,
+        ):
+            collection = await collect_news_once(rss_client, database.session_maker)
+            topics = await assign_pending_news_topics(
+                cloudflare_client,
+                database.session_maker,
+                account_id=account_id,
+                api_token=api_token,
+                max_batches=max_batches,
+            )
+            return collection, topics
+    finally:
+        await database.engine.dispose()
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    """Разбирает режим запуска и ограничение пачек из аргументов командной строки."""
+    parser = argparse.ArgumentParser(description="Collect and label RSS news in PostgreSQL.")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--collect-only", action="store_true", help="Run RSS collection once.")
+    mode.add_argument(
+        "--collect-and-process",
+        action="store_true",
+        help="Collect RSS and assign pending news topics once.",
+    )
+    parser.add_argument(
+        "--max-batches",
+        type=_positive_int,
+        default=None,
+        help="Maximum topic batches with --collect-and-process (default: 1).",
+    )
+    args = parser.parse_args(argv)
+    if args.collect_only and args.max_batches is not None:
+        parser.error("--max-batches requires --collect-and-process")
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+
+    if args.collect_only:
+        try:
+            collection = asyncio.run(_collect())
+        except (ValidationError, SQLAlchemyError, OSError) as error:
+            logger.error("News collection failed: reason=%s", type(error).__name__)
+            return 1
+        logger.info(
+            "News collection finished: feeds_read=%d articles_added=%d unavailable_feeds=%s",
+            collection.feeds_read,
+            collection.articles_added,
+            ",".join(collection.unavailable_feeds) or "none",
+        )
+        return 0 if collection.feeds_read else 1
+
+    max_batches = args.max_batches if args.max_batches is not None else 1
+    try:
+        collection, topics = asyncio.run(_run_once(max_batches))
+    except _MissingCloudflareSettingsError:
+        logger.error("News worker failed: reason=MissingCloudflareSettings")
+        return 1
+    except (
+        ValidationError,
+        SQLAlchemyError,
+        OSError,
+        CloudflareNewsTopicError,
+    ) as error:
+        logger.error("News worker failed: reason=%s", type(error).__name__)
         return 1
     logger.info(
         "News collection finished: feeds_read=%d articles_added=%d unavailable_feeds=%s",
-        result.feeds_read,
-        result.articles_added,
-        ",".join(result.unavailable_feeds) or "none",
+        collection.feeds_read,
+        collection.articles_added,
+        ",".join(collection.unavailable_feeds) or "none",
     )
-    return 0 if result.feeds_read else 1
+    logger.info(
+        "News topics assigned: batches_processed=%d articles_updated=%d",
+        topics.batches_processed,
+        topics.articles_updated,
+    )
+    return 0 if collection.feeds_read else 1
 
 
 if __name__ == "__main__":

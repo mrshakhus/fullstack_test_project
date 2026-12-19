@@ -35,8 +35,8 @@ FastAPI обслуживает гостевые сессии, профили, п
   использовать один origin; прокси должен передавать публичные схему и `Host`, чтобы проверка
   `Origin` видела корректный адрес API. В Compose это делает Vite; см. [сборку и раздачу frontend](../decisions.md#сборка-и-раздача-frontend).
 - `CLOUDFLARE_ACCOUNT_ID` и `CLOUDFLARE_API_TOKEN` не нужны для запуска API и `--collect-only`;
-  их читает `NewsWorkerSettings` для будущей разметки воркером. Пустые значения считаются
-  отсутствующими, токен загружается как `SecretStr`. API к Workers AI не обращается.
+  их читает `NewsWorkerSettings` для разметки воркером в режиме `--collect-and-process`. Пустые значения
+  считаются отсутствующими, токен загружается как `SecretStr`. API к Workers AI не обращается.
   [Как получить токен и Account ID](../../README.md#новости-из-rss).
 - При добавлении API разместите модули в `app/api/<feature>/` и подключите их роутеры
   в `create_app`, где задаётся общий префикс `/api`. В самом роутере задаётся только префикс
@@ -240,7 +240,7 @@ ISO 8601) и `rss_categories` (RSS-рубрики `science`, `health`, `technolo
 RSS без ограничения уникальности. `source` и `title` обязательны. По `published_at` есть индекс;
 `created_at` по умолчанию задаёт PostgreSQL. Оба поля времени — `TIMESTAMPTZ`.
 В `news_topics` (`TEXT[]`) `NULL` означает, что статья ещё не размечена, а `[]` — что подходящих
-тем не найдено. API пока не читает и не заполняет эту таблицу.
+тем не найдено. API пока не читает эту таблицу; воркер заполняет её при ручном запуске.
 
 Чтобы добавить RSS 2.0, проверьте условия показа заголовков, добавьте запись в
 [`FEEDS`](../../backend/app/api/news/feeds.py) с уникальным `id`, источником, HTTPS-адресом,
@@ -274,6 +274,22 @@ uv run --no-sync python -m app.news_worker --collect-only
 - Итог содержит число прочитанных лент и новых строк, а также ID недоступных лент. При частичном
   отказе статьи из остальных лент сохраняются. Код `1` означает, что не удалось прочитать ни одной
   ленты либо произошла ошибка настроек или БД; код `0` допускает отсутствие новых статей.
+
+### Ручная разметка тем
+
+Для разметки неразмеченных статей через Cloudflare Workers AI выполните из `backend/`:
+
+```bash
+uv run --no-sync python -m app.news_worker --collect-and-process --max-batches 1
+```
+
+В Compose внутри уже запущенного сервиса: `docker compose exec api python -m app.news_worker --collect-and-process --max-batches 1`.
+Режим `--collect-and-process` сначала собирает RSS, затем размечает статьи с `news_topics IS NULL` пачками
+не более 20 штук и завершается; `--max-batches` ограничивает число пачек (по умолчанию 1).
+Для режима нужны обе настройки Cloudflare, `--collect-only` и API от них не зависят. Успешный
+`[]` сохраняется и повторно не отправляется; при ошибке Cloudflare оставшиеся статьи сохраняют
+`NULL`, а уже размеченные строки не перезаписываются. Ошибка настроек, БД, сети или Cloudflare
+или недоступность всех RSS-лент дают код `1`.
 
 [Science]: https://www.sciencedaily.com/rss/top/science.xml
 [Health]: https://www.sciencedaily.com/rss/top/health.xml
