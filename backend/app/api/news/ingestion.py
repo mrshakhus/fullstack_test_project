@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import UUID
 
 import httpx
@@ -14,9 +15,10 @@ from app.api.news.cloudflare import (
     CloudflareNewsTopicError,
     get_news_topics_for_titles,
 )
-from app.api.news.feeds import FEEDS, NASA_TECHNOLOGY_FEED
+from app.api.news.feeds import FEEDS, NASA_TECHNOLOGY_FEED, FeedConfig
 from app.api.news.rss import RssItem, load_feed
-from app.db.models import NewsArticle
+from app.api.news.schemas import FeedStatus
+from app.db.models import NewsArticle, NewsArticleFeed, NewsFeedStatus
 from app.news_topics import NewsTopic
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,15 @@ class NewsTopicAssignmentResult:
     articles_updated: int
 
 
+@dataclass(frozen=True, slots=True)
+class _FeedRead:
+    """Успешно прочитанная лента: записи для вставки и все URL для связей."""
+
+    feed: FeedConfig
+    items: tuple[RssItem, ...]
+    linked_urls: frozenset[str]
+
+
 def _keep_newest(items: dict[str, RssItem], item: RssItem) -> None:
     """Обновляет кандидата по URL, только если его дата публикации новее.
 
@@ -54,17 +65,19 @@ def _keep_newest(items: dict[str, RssItem], item: RssItem) -> None:
         items[item.url] = item
 
 
-async def _load_new_nasa_items(
+async def _load_nasa_feed(
     client: httpx.AsyncClient, sessions: async_sessionmaker[AsyncSession]
-) -> list[RssItem] | None:
-    """Собирает новые статьи NASA в памяти, не записывая их в БД.
+) -> _FeedRead | None:
+    """Собирает новые статьи NASA и все прочитанные ссылки, не записывая их в БД.
 
     Завершает обход на пустой странице, известном БД URL, шестой странице
     или 60 новых ссылках. При известном URL новые статьи с этой же страницы
     всё равно входят в результат. При сбое любой страницы возвращает `None`,
-    чтобы следующий проход мог снова дойти до неё с первой страницы.
+    чтобы следующий проход мог снова дойти до неё с первой страницы и не
+    сохранил связи недочитанной пачки.
     """
     pending: dict[str, RssItem] = {}
+    linked_urls: set[str] = set()
     for page in range(1, _NASA_LAST_PAGE + 1):
         items = await load_feed(client, NASA_TECHNOLOGY_FEED, page=page)
         if items is None:
@@ -79,6 +92,7 @@ async def _load_new_nasa_items(
                 await session.scalars(select(NewsArticle.url).where(NewsArticle.url.in_(urls)))
             )
         for item in items:
+            linked_urls.add(item.url)
             if item.url not in known_urls and (
                 item.url in pending or len(pending) < _NASA_MAX_NEW_ARTICLES
             ):
@@ -86,21 +100,26 @@ async def _load_new_nasa_items(
         # Проверяем условие после сбора: на смешанной странице могут быть новые статьи.
         if known_urls or len(pending) == _NASA_MAX_NEW_ARTICLES:
             break
-    return list(pending.values())
+    return _FeedRead(
+        feed=NASA_TECHNOLOGY_FEED,
+        items=tuple(pending.values()),
+        linked_urls=frozenset(linked_urls),
+    )
 
 
 async def collect_news_once(
     client: httpx.AsyncClient, sessions: async_sessionmaker[AsyncSession]
 ) -> CollectionResult:
-    """За один проход добавляет в PostgreSQL статьи из успешно прочитанных лент.
+    """За один проход сохраняет статьи, связи лент и статусы после опроса RSS.
 
     Сбой одной ленты не мешает сохранить остальные. Запись одной транзакцией
-    начинается после всех HTTP-запросов. Повторный запуск не обновляет заголовки
-    или метки уже сохранённых статей.
+    начинается после всех HTTP-запросов: новые статьи, связи с успешными лентами
+    и статусы всех шести лент фиксируются вместе. Связи сохраняются и для уже
+    существовавших статей; их поля при повторном сборе не обновляются.
 
     Args:
         client: Открытый RSS-клиент; функция не закрывает его.
-        sessions: Фабрика коротких сессий чтения и транзакции вставки.
+        sessions: Фабрика коротких сессий чтения и транзакции записи.
 
     Returns:
         Число успешных лент (включая пустые), число фактически добавленных строк
@@ -110,40 +129,110 @@ async def collect_news_once(
         SQLAlchemyError: Ошибка чтения или записи БД не считается сбоем ленты.
     """
     unavailable: list[str] = []
-    by_url: dict[str, RssItem] = {}
+    reads: list[_FeedRead] = []
     feeds = (*_SCIENCEDAILY_FEEDS, NASA_TECHNOLOGY_FEED)
     results = await asyncio.gather(*(load_feed(client, feed) for feed in _SCIENCEDAILY_FEEDS))
-    nasa_items = await _load_new_nasa_items(client, sessions)
-    for feed, items in zip(feeds, (*results, nasa_items), strict=True):
+    for feed, items in zip(_SCIENCEDAILY_FEEDS, results, strict=True):
         if items is None:
             unavailable.append(feed.id)
             continue
-        for item in items:
+        reads.append(
+            _FeedRead(
+                feed=feed,
+                items=tuple(items),
+                linked_urls=frozenset(item.url for item in items),
+            )
+        )
+    nasa_read = await _load_nasa_feed(client, sessions)
+    if nasa_read is None:
+        unavailable.append(NASA_TECHNOLOGY_FEED.id)
+    else:
+        reads.append(nasa_read)
+
+    by_url: dict[str, RssItem] = {}
+    for read in reads:
+        for item in read.items:
             _keep_newest(by_url, item)
 
+    checked_at = datetime.now(UTC)
+    unavailable_ids = set(unavailable)
     added = 0
-    if by_url:
-        # Уникальность проверяет PostgreSQL: URL мог появиться после чтения.
-        # RETURNING считает только вставленные строки, без пропущенных конфликтов.
-        statement = (
-            insert(NewsArticle)
-            .values(
-                [
-                    {
-                        "url": item.url,
-                        "source": item.source,
-                        "title": item.title,
-                        "published_at": item.published_at,
-                        "rss_guid": item.rss_guid,
-                    }
-                    for item in by_url.values()
-                ]
+    async with sessions.begin() as session:
+        if by_url:
+            # Уникальность проверяет PostgreSQL: URL мог появиться после чтения.
+            # RETURNING считает только вставленные строки, без пропущенных конфликтов.
+            statement = (
+                insert(NewsArticle)
+                .values(
+                    [
+                        {
+                            "url": item.url,
+                            "source": item.source,
+                            "title": item.title,
+                            "published_at": item.published_at,
+                            "rss_guid": item.rss_guid,
+                        }
+                        for item in by_url.values()
+                    ]
+                )
+                .on_conflict_do_nothing(index_elements=[NewsArticle.url])
+                .returning(NewsArticle.id)
             )
-            .on_conflict_do_nothing(index_elements=[NewsArticle.url])
-            .returning(NewsArticle.id)
-        )
-        async with sessions.begin() as session:
             added = len((await session.scalars(statement)).all())
+
+        article_urls = {url for read in reads for url in read.linked_urls}
+        articles_by_url: dict[str, UUID] = {}
+        if article_urls:
+            rows = (
+                await session.execute(
+                    select(NewsArticle.id, NewsArticle.url).where(NewsArticle.url.in_(article_urls))
+                )
+            ).all()
+            articles_by_url = {url: article_id for article_id, url in rows}
+
+        link_rows = {
+            (articles_by_url[url], read.feed.id)
+            for read in reads
+            for url in read.linked_urls
+            if url in articles_by_url
+        }
+        if link_rows:
+            await session.execute(
+                insert(NewsArticleFeed)
+                .values(
+                    [
+                        {"article_id": article_id, "feed_id": feed_id}
+                        for article_id, feed_id in link_rows
+                    ]
+                )
+                .on_conflict_do_nothing(
+                    index_elements=[NewsArticleFeed.article_id, NewsArticleFeed.feed_id]
+                )
+            )
+
+        status_statement = insert(NewsFeedStatus).values(
+            [
+                {
+                    "feed_id": feed.id,
+                    "status": (
+                        FeedStatus.UNAVAILABLE.value
+                        if feed.id in unavailable_ids
+                        else FeedStatus.OK.value
+                    ),
+                    "checked_at": checked_at,
+                }
+                for feed in feeds
+            ]
+        )
+        await session.execute(
+            status_statement.on_conflict_do_update(
+                index_elements=[NewsFeedStatus.feed_id],
+                set_={
+                    "status": status_statement.excluded.status,
+                    "checked_at": status_statement.excluded.checked_at,
+                },
+            )
+        )
 
     return CollectionResult(
         feeds_read=len(feeds) - len(unavailable),

@@ -19,7 +19,8 @@ from app.api.news.ingestion import (
     assign_pending_news_topics,
     collect_news_once,
 )
-from app.db.models import NewsArticle
+from app.api.news.schemas import FeedStatus
+from app.db.models import NewsArticle, NewsArticleFeed, NewsFeedStatus
 
 _NASA_FEED_URL = NASA_TECHNOLOGY_FEED.url
 _DAILY_FEEDS = tuple(feed for feed in FEEDS if feed != NASA_TECHNOLOGY_FEED)
@@ -40,6 +41,18 @@ async def article_urls(
     finally:
         async with session_factory.begin() as session:
             await session.execute(delete(NewsArticle).where(NewsArticle.url.in_(urls)))
+
+
+@pytest_asyncio.fixture
+async def clean_feed_statuses(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[None]:
+    """Удаляет статусы лент после теста, даже если проверка упала после commit."""
+    try:
+        yield
+    finally:
+        async with session_factory.begin() as session:
+            await session.execute(delete(NewsFeedStatus))
 
 
 def _rss(*items: str) -> httpx.Response:
@@ -103,8 +116,35 @@ async def _saved_articles(
         return {article.url: article for article in saved}
 
 
+async def _saved_links(
+    sessions: async_sessionmaker[AsyncSession], urls: set[str]
+) -> dict[str, set[str]]:
+    async with sessions() as reader:
+        rows = (
+            await reader.execute(
+                select(NewsArticle.url, NewsArticleFeed.feed_id)
+                .join(NewsArticleFeed, NewsArticleFeed.article_id == NewsArticle.id)
+                .where(NewsArticle.url.in_(urls))
+            )
+        ).all()
+    links: dict[str, set[str]] = {}
+    for url, feed_id in rows:
+        links.setdefault(url, set()).add(feed_id)
+    return links
+
+
+async def _saved_feed_statuses(
+    sessions: async_sessionmaker[AsyncSession],
+) -> dict[str, NewsFeedStatus]:
+    async with sessions() as reader:
+        statuses = await reader.scalars(select(NewsFeedStatus))
+        return {status.feed_id: status for status in statuses}
+
+
 async def test_collects_six_nasa_pages_and_all_sciencedaily_items(
-    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    clean_feed_statuses: None,
 ) -> None:
     """Сбор сохраняет все статьи из шести страниц NASA и пяти выпусков Top без пагинации."""
     run_id = uuid4().hex
@@ -138,10 +178,22 @@ async def test_collects_six_nasa_pages_and_all_sciencedaily_items(
     assert saved.keys() == expected_urls
     assert all(article.news_topics is None for article in saved.values())
     assert saved[nasa_pages[_NASA_FEED_URL][0]].source == "NASA"
+    expected_links = {
+        **{url: {feed.id} for feed in _DAILY_FEEDS for url in daily_editions[feed.url]},
+        **{url: {NASA_TECHNOLOGY_FEED.id} for urls in nasa_pages.values() for url in urls},
+    }
+    assert await _saved_links(session_factory, article_urls) == expected_links
+    statuses = await _saved_feed_statuses(session_factory)
+    assert {feed_id: status.status for feed_id, status in statuses.items()} == {
+        feed.id: FeedStatus.OK.value for feed in FEEDS
+    }
+    assert all(status.checked_at.tzinfo is not None for status in statuses.values())
 
 
 async def test_repeated_collection_preserves_deduplicated_article_and_news_topics(
-    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    clean_feed_statuses: None,
 ) -> None:
     """Свежая копия побеждает при вставке; повторный сбор не меняет заголовок и метки.
 
@@ -160,8 +212,14 @@ async def test_repeated_collection_preserves_deduplicated_article_and_news_topic
     }
     repeat_responses = first_responses | {
         _HEALTH_FEED_URL: _rss(
-            _item(shared_url, title="Updated", hour=10), _item(second_url, guid="same")
+            _item(shared_url, title="Updated", guid="changed", hour=10),
+            _item(second_url, guid="same"),
         ),
+    }
+    expected_links = {
+        shared_url: {"sciencedaily-science", "sciencedaily-health"},
+        first_url: {"sciencedaily-science"},
+        second_url: {"sciencedaily-health"},
     }
 
     async with _rss_client(first_responses) as client:
@@ -172,6 +230,7 @@ async def test_repeated_collection_preserves_deduplicated_article_and_news_topic
     assert saved[shared_url].title == "Newer"
     assert saved[shared_url].rss_guid is None
     assert saved[first_url].rss_guid == saved[second_url].rss_guid == "same"
+    assert await _saved_links(session_factory, article_urls) == expected_links
 
     async with session_factory.begin() as session:
         await session.execute(
@@ -184,12 +243,17 @@ async def test_repeated_collection_preserves_deduplicated_article_and_news_topic
     saved = await _saved_articles(session_factory, article_urls)
     assert saved.keys() == {shared_url, first_url, second_url}
     assert saved[shared_url].title == "Newer"
+    assert saved[shared_url].published_at == datetime(2026, 12, 12, 9, tzinfo=UTC)
+    assert saved[shared_url].source == "Science Daily"
+    assert saved[shared_url].rss_guid is None
     assert saved[shared_url].news_topics == []
+    assert await _saved_links(session_factory, article_urls) == expected_links
 
 
 async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(
     session_factory: async_sessionmaker[AsyncSession],
     article_urls: set[str],
+    clean_feed_statuses: None,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Сбой третьей страницы не оставляет частичную пачку NASA в БД.
@@ -228,6 +292,14 @@ async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(
     ]
     assert "News feed unavailable: feed=nasa-technology page=3" in caplog.text
     assert set(await _saved_articles(session_factory, article_urls)) == {daily_url}
+    assert await _saved_links(session_factory, article_urls) == {
+        daily_url: {"sciencedaily-science"}
+    }
+    statuses = await _saved_feed_statuses(session_factory)
+    assert {feed_id: status.status for feed_id, status in statuses.items()} == {
+        **{feed.id: FeedStatus.OK.value for feed in _DAILY_FEEDS},
+        NASA_TECHNOLOGY_FEED.id: FeedStatus.UNAVAILABLE.value,
+    }
 
     recovery_requests: list[str] = []
     async with _rss_client(recovery_responses, requested_urls=recovery_requests) as client:
@@ -240,10 +312,20 @@ async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(
         empty_page,
     ]
     assert set(await _saved_articles(session_factory, article_urls)) == article_urls
+    assert await _saved_links(session_factory, article_urls) == {
+        daily_url: {"sciencedaily-science"},
+        **{url: {NASA_TECHNOLOGY_FEED.id} for url in nasa_urls},
+    }
+    statuses = await _saved_feed_statuses(session_factory)
+    assert {feed_id: status.status for feed_id, status in statuses.items()} == {
+        feed.id: FeedStatus.OK.value for feed in FEEDS
+    }
 
 
 async def test_nasa_saves_new_items_from_page_with_known_url_and_stops(
-    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    clean_feed_statuses: None,
 ) -> None:
     """Известная ссылка завершает обход NASA, но новые статьи с той же страницы сохраняются."""
     run_id = uuid4().hex
@@ -269,6 +351,56 @@ async def test_nasa_saves_new_items_from_page_with_known_url_and_stops(
     saved = await _saved_articles(session_factory, article_urls)
     assert saved[known_url].title == "Already saved"
     assert saved[new_url].title == "Sample"
+    assert await _saved_links(session_factory, article_urls) == {
+        known_url: {NASA_TECHNOLOGY_FEED.id},
+        new_url: {NASA_TECHNOLOGY_FEED.id},
+    }
+
+
+async def test_unavailable_sciencedaily_feed_updates_only_own_status_and_links(
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    clean_feed_statuses: None,
+) -> None:
+    """Сбой одной ленты ScienceDaily сохраняет остальные статьи и статусы ok без её связей."""
+    run_id = uuid4().hex
+    health_url = f"https://www.sciencedaily.com/releases/{run_id}.htm"
+    article_urls.add(health_url)
+    responses = {feed.url: _rss() for feed in FEEDS} | {
+        _SCIENCE_FEED_URL: httpx.Response(503),
+        _HEALTH_FEED_URL: _rss(_item(health_url)),
+    }
+
+    async with _rss_client(responses) as client:
+        result = await collect_news_once(client, session_factory)
+
+    assert result == CollectionResult(5, 1, ("sciencedaily-science",))
+    assert set(await _saved_articles(session_factory, article_urls)) == {health_url}
+    assert await _saved_links(session_factory, article_urls) == {
+        health_url: {"sciencedaily-health"}
+    }
+    expected_statuses = {feed.id: FeedStatus.OK.value for feed in FEEDS}
+    expected_statuses["sciencedaily-science"] = FeedStatus.UNAVAILABLE.value
+    statuses = await _saved_feed_statuses(session_factory)
+    assert {feed_id: status.status for feed_id, status in statuses.items()} == expected_statuses
+
+
+async def test_all_feeds_unavailable_still_updates_all_statuses(
+    session_factory: async_sessionmaker[AsyncSession],
+    clean_feed_statuses: None,
+) -> None:
+    """Полный отказ лент не мешает сохранить статусы unavailable для всех шести."""
+    responses = {feed.url: httpx.Response(503) for feed in FEEDS}
+
+    async with _rss_client(responses) as client:
+        result = await collect_news_once(client, session_factory)
+
+    assert result == CollectionResult(0, 0, tuple(feed.id for feed in FEEDS))
+    statuses = await _saved_feed_statuses(session_factory)
+    assert {feed_id: status.status for feed_id, status in statuses.items()} == {
+        feed.id: FeedStatus.UNAVAILABLE.value for feed in FEEDS
+    }
+    assert all(status.checked_at.tzinfo is not None for status in statuses.values())
 
 
 async def test_assigns_pending_news_topics_and_preserves_existing(
