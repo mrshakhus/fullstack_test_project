@@ -169,8 +169,10 @@ async def _request_body(
                 body.extend(chunk)
     except CloudflareNewsTopicError:
         raise
-    except (httpx.HTTPError, TimeoutError):
-        raise CloudflareNewsTopicError("Cloudflare request failed") from None
+    except (httpx.HTTPError, TimeoutError) as error:
+        raise CloudflareNewsTopicError(
+            f"Cloudflare request failed: {type(error).__name__}"
+        ) from None
     return body
 
 

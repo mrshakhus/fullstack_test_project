@@ -174,7 +174,7 @@ async def test_get_news_topics_for_titles_wraps_transport_errors_without_leaking
         raise httpx.ConnectError("connect diagnostic with secret-token-value", request=request)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(fail_request)) as client:
-        with pytest.raises(CloudflareNewsTopicError, match="request failed") as error:
+        with pytest.raises(CloudflareNewsTopicError, match="request failed: ConnectError") as error:
             await get_news_topics_for_titles(
                 client, [title], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
             )
@@ -194,7 +194,7 @@ async def test_get_news_topics_for_titles_times_out(monkeypatch: pytest.MonkeyPa
         return httpx.Response(200)
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(slow_response)) as client:
-        with pytest.raises(CloudflareNewsTopicError, match="request failed"):
+        with pytest.raises(CloudflareNewsTopicError, match="request failed: TimeoutError"):
             await get_news_topics_for_titles(
                 client, ["Headline"], account_id=_ACCOUNT_ID, api_token=_API_TOKEN
             )
