@@ -317,6 +317,159 @@ def test_collect_and_process_closes_clients_and_engine_when_topic_assignment_fai
 
 
 @pytest.mark.parametrize(
+    ("topics_result", "argv", "expected_max_batches"),
+    [
+        pytest.param(
+            NewsTopicAssignmentResult(batches_processed=1, articles_updated=2),
+            ["--process-only", "--max-batches", "2"],
+            2,
+            id="explicit-max-batches",
+        ),
+        pytest.param(
+            NewsTopicAssignmentResult(batches_processed=0, articles_updated=0),
+            ["--process-only"],
+            1,
+            id="default-max-batches",
+        ),
+    ],
+)
+def test_process_only_reports_result_and_exit_status(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    topics_result: NewsTopicAssignmentResult,
+    argv: list[str],
+    expected_max_batches: int,
+) -> None:
+    """Режим --process-only логирует итог разметки и возвращает 0 без сбора RSS."""
+    process_only = AsyncMock(return_value=topics_result)
+    monkeypatch.setattr(news_worker, "_run_process_only", process_only)
+    caplog.set_level("INFO", logger=news_worker.__name__)
+
+    assert news_worker.main(argv) == 0
+    process_only.assert_awaited_once_with(expected_max_batches)
+    assert len(caplog.messages) == 1
+    assert f"batches_processed={topics_result.batches_processed}" in caplog.text
+    assert f"articles_updated={topics_result.articles_updated}" in caplog.text
+
+
+def test_process_only_requires_cloudflare_settings_before_creating_resources(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    synthetic_worker_settings: NewsWorkerSettings,
+) -> None:
+    """--process-only без Cloudflare-настроек завершается кодом 1 до создания ресурсов."""
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("Resource creation is not allowed without Cloudflare settings")
+
+    monkeypatch.setattr(news_worker, "load_news_worker_settings", lambda: synthetic_worker_settings)
+    monkeypatch.setattr(news_worker, "create_database", forbidden)
+    monkeypatch.setattr(news_worker, "create_cloudflare_client", forbidden)
+    monkeypatch.setattr(news_worker, "create_rss_client", forbidden)
+
+    assert news_worker.main(["--process-only"]) == 1
+    assert caplog.messages == ["News worker failed: reason=MissingCloudflareSettings"]
+
+
+def test_process_only_does_not_collect_and_closes_client_and_engine(
+    monkeypatch: pytest.MonkeyPatch, synthetic_worker_settings: NewsWorkerSettings
+) -> None:
+    """--process-only размечает статьи без сбора RSS и закрывает клиент и движок."""
+    settings = _with_cloudflare(synthetic_worker_settings)
+    engine = create_autospec(AsyncEngine, instance=True, spec_set=True)
+    dispose: AsyncMock = engine.dispose
+    session_factory: async_sessionmaker[AsyncSession] = create_autospec(
+        async_sessionmaker, instance=True, spec_set=True
+    )
+
+    def reject_request(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected HTTP request: {request.url}")
+
+    cloudflare_client = httpx.AsyncClient(transport=httpx.MockTransport(reject_request))
+    expected_result = NewsTopicAssignmentResult(batches_processed=1, articles_updated=2)
+
+    async def fake_assign(
+        active_client: httpx.AsyncClient,
+        sessions: async_sessionmaker[AsyncSession],
+        *,
+        account_id: str,
+        api_token: SecretStr,
+        max_batches: int,
+    ) -> NewsTopicAssignmentResult:
+        assert active_client is cloudflare_client
+        assert not active_client.is_closed
+        assert sessions is session_factory
+        assert account_id == settings.cloudflare_account_id
+        assert api_token == settings.cloudflare_api_token
+        assert max_batches == 2
+        return expected_result
+
+    def forbidden(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("RSS collection must not run in --process-only mode")
+
+    def create_test_database(active_settings: Settings) -> Database:
+        assert active_settings is settings
+        return Database(engine, session_factory)
+
+    monkeypatch.setattr(news_worker, "load_news_worker_settings", lambda: settings)
+    monkeypatch.setattr(news_worker, "create_database", create_test_database)
+    monkeypatch.setattr(news_worker, "create_cloudflare_client", lambda: cloudflare_client)
+    monkeypatch.setattr(news_worker, "create_rss_client", forbidden)
+    monkeypatch.setattr(news_worker, "collect_news_once", forbidden)
+    monkeypatch.setattr(news_worker, "assign_pending_news_topics", fake_assign)
+
+    assert news_worker.main(["--process-only", "--max-batches", "2"]) == 0
+    assert cloudflare_client.is_closed
+    dispose.assert_awaited_once_with()
+
+
+def test_process_only_closes_client_and_engine_when_assignment_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    synthetic_worker_settings: NewsWorkerSettings,
+) -> None:
+    """Ошибка Cloudflare в --process-only даёт код 1 и закрывает клиент и движок."""
+    settings = _with_cloudflare(synthetic_worker_settings)
+    engine = create_autospec(AsyncEngine, instance=True, spec_set=True)
+    dispose: AsyncMock = engine.dispose
+    session_factory: async_sessionmaker[AsyncSession] = create_autospec(
+        async_sessionmaker, instance=True, spec_set=True
+    )
+
+    def reject_request(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"Unexpected HTTP request: {request.url}")
+
+    cloudflare_client = httpx.AsyncClient(transport=httpx.MockTransport(reject_request))
+
+    async def fail_assignment(
+        active_client: httpx.AsyncClient,
+        sessions: async_sessionmaker[AsyncSession],
+        *,
+        account_id: str,
+        api_token: SecretStr,
+        max_batches: int,
+    ) -> NewsTopicAssignmentResult:
+        assert active_client is cloudflare_client
+        assert not active_client.is_closed
+        assert sessions is session_factory
+        raise CloudflareNewsTopicError("Synthetic provider failure")
+
+    def create_test_database(active_settings: Settings) -> Database:
+        assert active_settings is settings
+        return Database(engine, session_factory)
+
+    monkeypatch.setattr(news_worker, "load_news_worker_settings", lambda: settings)
+    monkeypatch.setattr(news_worker, "create_database", create_test_database)
+    monkeypatch.setattr(news_worker, "create_cloudflare_client", lambda: cloudflare_client)
+    monkeypatch.setattr(news_worker, "assign_pending_news_topics", fail_assignment)
+
+    assert news_worker.main(["--process-only"]) == 1
+    assert cloudflare_client.is_closed
+    dispose.assert_awaited_once_with()
+    assert caplog.messages == ["News worker failed: reason=CloudflareNewsTopicError"]
+
+
+@pytest.mark.parametrize(
     "argv",
     [
         pytest.param([], id="missing-mode"),
@@ -324,6 +477,8 @@ def test_collect_and_process_closes_clients_and_engine_when_topic_assignment_fai
         pytest.param(["--collect-and-process", "--max-batches", "0"], id="zero-batches"),
         pytest.param(["--collect-and-process", "--max-batches", "-1"], id="negative-batches"),
         pytest.param(["--collect-only", "--max-batches", "1"], id="collect-with-batches"),
+        pytest.param(["--process-only", "--collect-only"], id="process-only-and-collect-only"),
+        pytest.param(["--process-only", "--max-batches", "0"], id="process-only-zero-batches"),
     ],
 )
 def test_invalid_cli_arguments_exit_with_parser_error(argv: list[str]) -> None:

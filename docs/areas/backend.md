@@ -35,9 +35,9 @@ FastAPI обслуживает гостевые сессии, профили, п
   использовать один origin; прокси должен передавать публичные схему и `Host`, чтобы проверка
   `Origin` видела корректный адрес API. В Compose это делает Vite; см. [сборку и раздачу frontend](../decisions.md#сборка-и-раздача-frontend).
 - `CLOUDFLARE_ACCOUNT_ID` и `CLOUDFLARE_API_TOKEN` не нужны для запуска API и `--collect-only`;
-  их читает `NewsWorkerSettings` для разметки воркером в режиме `--collect-and-process`. Пустые значения
-  считаются отсутствующими, токен загружается как `SecretStr`. API к Workers AI не обращается.
-  [Как получить токен и Account ID](../../README.md#новости-из-rss).
+  их читает `NewsWorkerSettings` для разметки воркером в режимах `--collect-and-process` и
+  `--process-only`. Пустые значения считаются отсутствующими, токен загружается как `SecretStr`.
+  API к Workers AI не обращается. [Как получить токен и Account ID](../../README.md#новости-из-rss).
 - При добавлении API разместите модули в `app/api/<feature>/` и подключите их роутеры
   в `create_app`, где задаётся общий префикс `/api`. В самом роутере задаётся только префикс
   ресурса, например `/habits`. Границы router, schemas и service заданы в
@@ -284,12 +284,21 @@ uv run --no-sync python -m app.news_worker --collect-and-process --max-batches 1
 ```
 
 В Compose внутри уже запущенного сервиса: `docker compose exec api python -m app.news_worker --collect-and-process --max-batches 1`.
-Режим `--collect-and-process` сначала собирает RSS, затем размечает статьи с `news_topics IS NULL` пачками
-не более 20 штук и завершается; `--max-batches` ограничивает число пачек (по умолчанию 1).
-Для режима нужны обе настройки Cloudflare, `--collect-only` и API от них не зависят. Успешный
+Режим `--collect-and-process` сначала собирает RSS, затем размечает статьи с `news_topics IS NULL`
+пачками не более 20 штук и завершается. Чтобы разметить только уже сохранённые статьи без сбора RSS,
+используйте `--process-only`:
+
+```bash
+uv run --no-sync python -m app.news_worker --process-only --max-batches 1
+```
+
+В Compose: `docker compose exec api python -m app.news_worker --process-only --max-batches 1`.
+Параметр `--max-batches` ограничивает число пачек (по умолчанию 1) в обоих режимах разметки.
+Для них нужны обе настройки Cloudflare, `--collect-only` и API от них не зависят. Успешный
 `[]` сохраняется и повторно не отправляется; при ошибке Cloudflare оставшиеся статьи сохраняют
 `NULL`, а уже размеченные строки не перезаписываются. Ошибка настроек, БД, сети или Cloudflare
-или недоступность всех RSS-лент дают код `1`.
+или недоступность всех RSS-лент в `--collect-and-process` дают код `1`; успешный `--process-only`
+возвращает `0`, в том числе когда неразмеченных статей нет.
 
 [Science]: https://www.sciencedaily.com/rss/top/science.xml
 [Health]: https://www.sciencedaily.com/rss/top/health.xml

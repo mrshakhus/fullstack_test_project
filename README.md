@@ -61,12 +61,13 @@ DaySpace показывает до 20 карточек из пяти лент Sc
 Если подборка не загрузилась, нажмите «Повторить»; подставных новостей нет.
 
 Статьи можно отдельно сохранить в уже мигрированную PostgreSQL командой ручного сбора,
-а затем разметить темы через Workers AI в режиме `--collect-and-process --max-batches 1`.
+а затем разметить темы через Workers AI: `--collect-and-process --max-batches 1` соберёт RSS
+и разметит ожидающие статьи, `--process-only --max-batches 1` разметит только уже сохранённые.
 См. [запуск и правила сбора](docs/areas/backend.md#ручной-сбор-rss).
 
 **Cloudflare Workers AI.** API не обращается к Workers AI: разметка запускается воркером
-вручную в режиме `--collect-and-process`. Для неё понадобятся обе переменные; запуск API и `--collect-only`
-от них не зависит.
+вручную в режимах `--collect-and-process` или `--process-only`. Для неё понадобятся обе
+переменные; запуск API и `--collect-only` от них не зависит.
 
 1. В [панели Cloudflare](https://dash.cloudflare.com/?to=/:account/ai/workers-ai) откройте **Workers AI → REST API**.
 2. Нажмите **Create a Workers AI API Token**, затем **Create API Token** и скопируйте токен.

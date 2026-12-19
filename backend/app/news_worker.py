@@ -2,7 +2,7 @@ import argparse
 import asyncio
 import logging
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.news.cloudflare import CloudflareNewsTopicError, create_cloudflare_client
@@ -13,14 +13,23 @@ from app.api.news.ingestion import (
     collect_news_once,
 )
 from app.api.news.rss import create_rss_client
-from app.config.base import load_news_worker_settings
+from app.config.base import NewsWorkerSettings, load_news_worker_settings
 from app.db.session import create_database
 
 logger = logging.getLogger(__name__)
 
 
 class _MissingCloudflareSettingsError(Exception):
-    """Режим --collect-and-process требует account ID и токен Cloudflare."""
+    """Режимы с разметкой требуют account ID и токен Cloudflare."""
+
+
+def _require_cloudflare_settings(settings: NewsWorkerSettings) -> tuple[str, SecretStr]:
+    """Возвращает обязательные настройки Cloudflare или безопасно завершает разметку."""
+    account_id = settings.cloudflare_account_id
+    api_token = settings.cloudflare_api_token
+    if account_id is None or api_token is None:
+        raise _MissingCloudflareSettingsError
+    return account_id, api_token
 
 
 def _positive_int(value: str) -> int:
@@ -47,11 +56,7 @@ async def _run_once(
     max_batches: int,
 ) -> tuple[CollectionResult, NewsTopicAssignmentResult]:
     settings = load_news_worker_settings()
-    account_id = settings.cloudflare_account_id
-    api_token = settings.cloudflare_api_token
-    if account_id is None or api_token is None:
-        raise _MissingCloudflareSettingsError
-
+    account_id, api_token = _require_cloudflare_settings(settings)
     database = create_database(settings)
     try:
         async with (
@@ -71,6 +76,23 @@ async def _run_once(
         await database.engine.dispose()
 
 
+async def _run_process_only(max_batches: int) -> NewsTopicAssignmentResult:
+    settings = load_news_worker_settings()
+    account_id, api_token = _require_cloudflare_settings(settings)
+    database = create_database(settings)
+    try:
+        async with create_cloudflare_client() as cloudflare_client:
+            return await assign_pending_news_topics(
+                cloudflare_client,
+                database.session_maker,
+                account_id=account_id,
+                api_token=api_token,
+                max_batches=max_batches,
+            )
+    finally:
+        await database.engine.dispose()
+
+
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     """Разбирает режим запуска и ограничение пачек из аргументов командной строки."""
     parser = argparse.ArgumentParser(description="Collect and label RSS news in PostgreSQL.")
@@ -81,15 +103,20 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         action="store_true",
         help="Collect RSS and assign pending news topics once.",
     )
+    mode.add_argument(
+        "--process-only",
+        action="store_true",
+        help="Assign pending news topics without collecting RSS.",
+    )
     parser.add_argument(
         "--max-batches",
         type=_positive_int,
         default=None,
-        help="Maximum topic batches with --collect-and-process (default: 1).",
+        help="Maximum topic batches with --collect-and-process or --process-only (default: 1).",
     )
     args = parser.parse_args(argv)
     if args.collect_only and args.max_batches is not None:
-        parser.error("--max-batches requires --collect-and-process")
+        parser.error("--max-batches requires --collect-and-process or --process-only")
     return args
 
 
@@ -112,6 +139,27 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if collection.feeds_read else 1
 
     max_batches = args.max_batches if args.max_batches is not None else 1
+    if args.process_only:
+        try:
+            topics = asyncio.run(_run_process_only(max_batches))
+        except _MissingCloudflareSettingsError:
+            logger.error("News worker failed: reason=MissingCloudflareSettings")
+            return 1
+        except (
+            ValidationError,
+            SQLAlchemyError,
+            OSError,
+            CloudflareNewsTopicError,
+        ) as error:
+            logger.error("News worker failed: reason=%s", type(error).__name__)
+            return 1
+        logger.info(
+            "News topics assigned: batches_processed=%d articles_updated=%d",
+            topics.batches_processed,
+            topics.articles_updated,
+        )
+        return 0
+
     try:
         collection, topics = asyncio.run(_run_once(max_batches))
     except _MissingCloudflareSettingsError:
