@@ -439,3 +439,38 @@ async def test_assign_news_topics_respects_max_batches(
     assert second == NewsTopicAssignmentResult(batches_processed=1, articles_updated=1)
     saved = await _saved_articles(session_factory, article_urls)
     assert all(article.news_topics == [] for article in saved.values())
+
+
+async def test_assign_news_topics_processes_all_pending_without_batch_limit(
+    session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """Без max_batches размечаются все ожидающие статьи в нескольких пачках подряд."""
+    run_id = uuid4().hex
+    urls = [f"https://www.nasa.gov/{run_id}/{index}/" for index in range(MAX_TITLE_BATCH_SIZE + 1)]
+    article_urls.update(urls)
+    async with session_factory.begin() as session:
+        session.add_all(
+            [
+                _article(url, title=f"Headline {index}", hour=index % 24)
+                for index, url in enumerate(urls)
+            ]
+        )
+    topics_by_title: dict[str, list[str]] = {
+        f"Headline {index}": [] for index in range(MAX_TITLE_BATCH_SIZE + 1)
+    }
+    requested_titles: list[str] = []
+
+    async with _cloudflare_client(topics_by_title, requested_titles) as client:
+        result = await assign_pending_news_topics(
+            client,
+            session_factory,
+            account_id=_CLOUDFLARE_ACCOUNT_ID,
+            api_token=_CLOUDFLARE_TOKEN,
+        )
+
+    assert result == NewsTopicAssignmentResult(
+        batches_processed=2, articles_updated=MAX_TITLE_BATCH_SIZE + 1
+    )
+    assert sorted(requested_titles) == sorted(topics_by_title)
+    saved = await _saved_articles(session_factory, article_urls)
+    assert all(article.news_topics == [] for article in saved.values())

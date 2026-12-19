@@ -280,20 +280,21 @@ uv run --no-sync python -m app.news_worker --collect-only
 Для разметки неразмеченных статей через Cloudflare Workers AI выполните из `backend/`:
 
 ```bash
-uv run --no-sync python -m app.news_worker --collect-and-process --max-batches 1
+uv run --no-sync python -m app.news_worker --collect-and-process
 ```
 
-В Compose внутри уже запущенного сервиса: `docker compose exec api python -m app.news_worker --collect-and-process --max-batches 1`.
+В Compose внутри уже запущенного сервиса: `docker compose exec api python -m app.news_worker --collect-and-process`.
 Режим `--collect-and-process` сначала собирает RSS, затем размечает статьи с `news_topics IS NULL`
 пачками не более 20 штук и завершается. Чтобы разметить только уже сохранённые статьи без сбора RSS,
 используйте `--process-only`:
 
 ```bash
-uv run --no-sync python -m app.news_worker --process-only --max-batches 1
+uv run --no-sync python -m app.news_worker --process-only
 ```
 
-В Compose: `docker compose exec api python -m app.news_worker --process-only --max-batches 1`.
-Параметр `--max-batches` ограничивает число пачек (по умолчанию 1) в обоих режимах разметки.
+В Compose: `docker compose exec api python -m app.news_worker --process-only`.
+Без `--max-batches` в обоих режимах размечаются все ожидающие статьи; параметр
+`--max-batches N` ограничивает число пачек (например `--max-batches 1` — до 20 статей).
 Для них нужны обе настройки Cloudflare, `--collect-only` и API от них не зависят. Успешный
 `[]` сохраняется и повторно не отправляется; при ошибке Cloudflare оставшиеся статьи сохраняют
 `NULL`, а уже размеченные строки не перезаписываются. Ошибка настроек, БД, сети или Cloudflare

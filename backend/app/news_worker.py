@@ -53,7 +53,7 @@ async def _collect() -> CollectionResult:
 
 
 async def _run_once(
-    max_batches: int,
+    max_batches: int | None,
 ) -> tuple[CollectionResult, NewsTopicAssignmentResult]:
     settings = load_news_worker_settings()
     account_id, api_token = _require_cloudflare_settings(settings)
@@ -76,7 +76,7 @@ async def _run_once(
         await database.engine.dispose()
 
 
-async def _run_process_only(max_batches: int) -> NewsTopicAssignmentResult:
+async def _run_process_only(max_batches: int | None) -> NewsTopicAssignmentResult:
     settings = load_news_worker_settings()
     account_id, api_token = _require_cloudflare_settings(settings)
     database = create_database(settings)
@@ -112,7 +112,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--max-batches",
         type=_positive_int,
         default=None,
-        help="Maximum topic batches with --collect-and-process or --process-only (default: 1).",
+        help=(
+            "Maximum topic batches with --collect-and-process or --process-only "
+            "(default: all pending)."
+        ),
     )
     args = parser.parse_args(argv)
     if args.collect_only and args.max_batches is not None:
@@ -138,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0 if collection.feeds_read else 1
 
-    max_batches = args.max_batches if args.max_batches is not None else 1
+    max_batches = args.max_batches
     if args.process_only:
         try:
             topics = asyncio.run(_run_process_only(max_batches))

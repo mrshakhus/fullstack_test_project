@@ -187,7 +187,7 @@ async def assign_pending_news_topics(
     *,
     account_id: str,
     api_token: SecretStr,
-    max_batches: int = 1,
+    max_batches: int | None = None,
 ) -> NewsTopicAssignmentResult:
     """Размечает ожидающие статьи через Workers AI, не держа транзакцию во время HTTP.
 
@@ -200,7 +200,8 @@ async def assign_pending_news_topics(
         sessions: Фабрика коротких сессий чтения и транзакций обновления.
         account_id: Идентификатор аккаунта Cloudflare.
         api_token: Токен Workers AI.
-        max_batches: Максимальное число обрабатываемых пачек, не меньше одной.
+        max_batches: Максимальное число обрабатываемых пачек, не меньше одной;
+            `None` размечает все ожидающие статьи.
 
     Returns:
         Число обработанных пачек и фактически обновлённых строк.
@@ -210,12 +211,12 @@ async def assign_pending_news_topics(
         CloudflareNewsTopicError: Ошибка Workers AI; неразмеченные статьи остаются `NULL`.
         SQLAlchemyError: Ошибка чтения или записи БД.
     """
-    if max_batches < 1:
+    if max_batches is not None and max_batches < 1:
         raise ValueError("max_batches must be positive")
 
     batches_processed = 0
     articles_updated = 0
-    for _ in range(max_batches):
+    while max_batches is None or batches_processed < max_batches:
         articles = await _load_pending_articles(sessions)
         if not articles:
             break

@@ -129,9 +129,9 @@ def test_collect_closes_http_client_and_engine_when_collection_fails(
             CollectionResult(feeds_read=6, articles_added=0, unavailable_feeds=()),
             NewsTopicAssignmentResult(batches_processed=0, articles_updated=0),
             ["--collect-and-process"],
-            1,
+            None,
             0,
-            id="default-max-batches",
+            id="all-pending-by-default",
         ),
         pytest.param(
             CollectionResult(
@@ -141,7 +141,7 @@ def test_collect_closes_http_client_and_engine_when_collection_fails(
             ),
             NewsTopicAssignmentResult(batches_processed=1, articles_updated=2),
             ["--collect-and-process"],
-            1,
+            None,
             1,
             id="all-feeds-unavailable",
         ),
@@ -153,7 +153,7 @@ def test_collect_and_process_reports_results_and_exit_status(
     collection_result: CollectionResult,
     topics_result: NewsTopicAssignmentResult,
     argv: list[str],
-    expected_max_batches: int,
+    expected_max_batches: int | None,
     expected_code: int,
 ) -> None:
     """Режим --collect-and-process сообщает итоги сбора и разметки и код по доступности лент."""
@@ -233,7 +233,7 @@ def test_collect_and_process_closes_clients_and_engine_after_success(
         *,
         account_id: str,
         api_token: SecretStr,
-        max_batches: int,
+        max_batches: int | None,
     ) -> NewsTopicAssignmentResult:
         assert active_client is cloudflare_client
         assert not active_client.is_closed
@@ -292,7 +292,7 @@ def test_collect_and_process_closes_clients_and_engine_when_topic_assignment_fai
         *,
         account_id: str,
         api_token: SecretStr,
-        max_batches: int,
+        max_batches: int | None,
     ) -> NewsTopicAssignmentResult:
         assert active_client is cloudflare_client
         assert sessions is session_factory
@@ -328,8 +328,8 @@ def test_collect_and_process_closes_clients_and_engine_when_topic_assignment_fai
         pytest.param(
             NewsTopicAssignmentResult(batches_processed=0, articles_updated=0),
             ["--process-only"],
-            1,
-            id="default-max-batches",
+            None,
+            id="all-pending-by-default",
         ),
     ],
 )
@@ -338,7 +338,7 @@ def test_process_only_reports_result_and_exit_status(
     caplog: pytest.LogCaptureFixture,
     topics_result: NewsTopicAssignmentResult,
     argv: list[str],
-    expected_max_batches: int,
+    expected_max_batches: int | None,
 ) -> None:
     """Режим --process-only логирует итог разметки и возвращает 0 без сбора RSS."""
     process_only = AsyncMock(return_value=topics_result)
@@ -394,7 +394,7 @@ def test_process_only_does_not_collect_and_closes_client_and_engine(
         *,
         account_id: str,
         api_token: SecretStr,
-        max_batches: int,
+        max_batches: int | None,
     ) -> NewsTopicAssignmentResult:
         assert active_client is cloudflare_client
         assert not active_client.is_closed
@@ -447,7 +447,7 @@ def test_process_only_closes_client_and_engine_when_assignment_fails(
         *,
         account_id: str,
         api_token: SecretStr,
-        max_batches: int,
+        max_batches: int | None,
     ) -> NewsTopicAssignmentResult:
         assert active_client is cloudflare_client
         assert not active_client.is_closed
