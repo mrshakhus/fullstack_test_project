@@ -15,8 +15,11 @@ from app.api.news.cloudflare import MAX_TITLE_BATCH_SIZE, CloudflareNewsTopicErr
 from app.api.news.feeds import (
     FEEDS,
     NASA_TECHNOLOGY_FEED,
+    SCIENCEDAILY_ENVIRONMENT_FEED,
     SCIENCEDAILY_HEALTH_FEED,
     SCIENCEDAILY_SCIENCE_FEED,
+    SCIENCEDAILY_SOCIETY_FEED,
+    SCIENCEDAILY_TECHNOLOGY_FEED,
 )
 from app.api.news.ingestion import (
     CollectionResult,
@@ -138,12 +141,39 @@ async def _saved_links(
     return links
 
 
+def _expected_feed_statuses(
+    *,
+    science: FeedStatus = FeedStatus.OK,
+    health: FeedStatus = FeedStatus.OK,
+    technology: FeedStatus = FeedStatus.OK,
+    environment: FeedStatus = FeedStatus.OK,
+    society: FeedStatus = FeedStatus.OK,
+    nasa: FeedStatus = FeedStatus.OK,
+) -> dict[str, str]:
+    return {
+        SCIENCEDAILY_SCIENCE_FEED.id: science.value,
+        SCIENCEDAILY_HEALTH_FEED.id: health.value,
+        SCIENCEDAILY_TECHNOLOGY_FEED.id: technology.value,
+        SCIENCEDAILY_ENVIRONMENT_FEED.id: environment.value,
+        SCIENCEDAILY_SOCIETY_FEED.id: society.value,
+        NASA_TECHNOLOGY_FEED.id: nasa.value,
+    }
+
+
 async def _saved_feed_statuses(
     sessions: async_sessionmaker[AsyncSession],
-) -> dict[str, NewsFeedStatus]:
+) -> dict[str, str]:
     async with sessions() as reader:
         statuses = await reader.scalars(select(NewsFeedStatus))
-        return {status.feed_id: status for status in statuses}
+        return {status.feed_id: status.status for status in statuses}
+
+
+async def _saved_feed_checked_at(
+    sessions: async_sessionmaker[AsyncSession],
+) -> dict[str, datetime]:
+    async with sessions() as reader:
+        statuses = await reader.scalars(select(NewsFeedStatus))
+        return {status.feed_id: status.checked_at for status in statuses}
 
 
 async def test_collects_six_nasa_pages_and_all_sciencedaily_items(
@@ -189,10 +219,10 @@ async def test_collects_six_nasa_pages_and_all_sciencedaily_items(
     }
     assert await _saved_links(session_factory, article_urls) == expected_links
     statuses = await _saved_feed_statuses(session_factory)
-    assert {feed_id: status.status for feed_id, status in statuses.items()} == {
-        feed.id: FeedStatus.OK.value for feed in FEEDS
-    }
-    assert all(status.checked_at.tzinfo is not None for status in statuses.values())
+    assert statuses == _expected_feed_statuses()
+    checked_at = await _saved_feed_checked_at(session_factory)
+    assert checked_at.keys() == statuses.keys()
+    assert all(value.tzinfo is not None for value in checked_at.values())
 
 
 async def test_repeated_collection_preserves_deduplicated_article_and_news_topics(
@@ -300,11 +330,9 @@ async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(
     assert await _saved_links(session_factory, article_urls) == {
         daily_url: {SCIENCEDAILY_SCIENCE_FEED.id}
     }
-    statuses = await _saved_feed_statuses(session_factory)
-    assert {feed_id: status.status for feed_id, status in statuses.items()} == {
-        **{feed.id: FeedStatus.OK.value for feed in _DAILY_FEEDS},
-        NASA_TECHNOLOGY_FEED.id: FeedStatus.UNAVAILABLE.value,
-    }
+    assert await _saved_feed_statuses(session_factory) == _expected_feed_statuses(
+        nasa=FeedStatus.UNAVAILABLE
+    )
 
     recovery_requests: list[str] = []
     async with _rss_client(recovery_responses, requested_urls=recovery_requests) as client:
@@ -321,10 +349,7 @@ async def test_nasa_page_failure_discards_prefix_and_next_run_retries_it(
         daily_url: {SCIENCEDAILY_SCIENCE_FEED.id},
         **{url: {NASA_TECHNOLOGY_FEED.id} for url in nasa_urls},
     }
-    statuses = await _saved_feed_statuses(session_factory)
-    assert {feed_id: status.status for feed_id, status in statuses.items()} == {
-        feed.id: FeedStatus.OK.value for feed in FEEDS
-    }
+    assert await _saved_feed_statuses(session_factory) == _expected_feed_statuses()
 
 
 async def test_nasa_saves_new_items_from_page_with_known_url_and_stops(
@@ -384,10 +409,9 @@ async def test_unavailable_sciencedaily_feed_updates_only_own_status_and_links(
     assert await _saved_links(session_factory, article_urls) == {
         health_url: {SCIENCEDAILY_HEALTH_FEED.id}
     }
-    expected_statuses = {feed.id: FeedStatus.OK.value for feed in FEEDS}
-    expected_statuses[SCIENCEDAILY_SCIENCE_FEED.id] = FeedStatus.UNAVAILABLE.value
-    statuses = await _saved_feed_statuses(session_factory)
-    assert {feed_id: status.status for feed_id, status in statuses.items()} == expected_statuses
+    assert await _saved_feed_statuses(session_factory) == _expected_feed_statuses(
+        science=FeedStatus.UNAVAILABLE
+    )
 
 
 async def test_all_feeds_unavailable_still_updates_all_statuses(
@@ -401,11 +425,16 @@ async def test_all_feeds_unavailable_still_updates_all_statuses(
         result = await collect_news_once(client, session_factory)
 
     assert result == CollectionResult(0, 0, tuple(feed.id for feed in FEEDS))
-    statuses = await _saved_feed_statuses(session_factory)
-    assert {feed_id: status.status for feed_id, status in statuses.items()} == {
-        feed.id: FeedStatus.UNAVAILABLE.value for feed in FEEDS
-    }
-    assert all(status.checked_at.tzinfo is not None for status in statuses.values())
+    assert await _saved_feed_statuses(session_factory) == _expected_feed_statuses(
+        science=FeedStatus.UNAVAILABLE,
+        health=FeedStatus.UNAVAILABLE,
+        technology=FeedStatus.UNAVAILABLE,
+        environment=FeedStatus.UNAVAILABLE,
+        society=FeedStatus.UNAVAILABLE,
+        nasa=FeedStatus.UNAVAILABLE,
+    )
+    checked_at = await _saved_feed_checked_at(session_factory)
+    assert all(value.tzinfo is not None for value in checked_at.values())
 
 
 async def test_assigns_pending_news_topics_and_preserves_existing(
