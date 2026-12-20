@@ -40,7 +40,9 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
         paths=frozenset(
             {f"{API_PREFIX}{guest_session_router.prefix}", f"{API_PREFIX}{profile_router.prefix}"}
         ),
-        path_prefixes=frozenset({f"{API_PREFIX}{habits_router.prefix}"}),
+        path_prefixes=frozenset(
+            {f"{API_PREFIX}{habits_router.prefix}", f"{API_PREFIX}{news_router.prefix}"}
+        ),
     )
     application.include_router(guest_session_router, prefix=API_PREFIX)
     application.include_router(profile_router, prefix=API_PREFIX)

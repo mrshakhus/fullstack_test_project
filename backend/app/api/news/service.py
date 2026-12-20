@@ -1,15 +1,52 @@
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.news.feeds import FEEDS, RssCategory
-from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRead
-from app.db.models import NewsArticle, NewsArticleFeed, NewsFeedStatus
+from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRatingValue, NewsRead
+from app.api.news.weights import calculate_topic_weights
+from app.db.models import (
+    NewsArticle,
+    NewsArticleFeed,
+    NewsFeedStatus,
+    NewsRating,
+    NewsTopicWeight,
+    Profile,
+)
+from app.db.transactions import transactional
 from app.news_topics import NewsTopic
 
 _MAX_CANDIDATES_PER_FEED = 20
 _FEED_IDS = tuple(feed.id for feed in FEEDS)
+
+
+class NewsProfileNotFoundError(LookupError):
+    """У гостя нет сохранённого профиля для отметки."""
+
+    public_message = "Профиль не найден"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
+
+class NewsArticleNotFoundError(LookupError):
+    """Статья для отметки не найдена."""
+
+    public_message = "Статья не найдена"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
+
+class NewsArticleWithoutTopicsError(ValueError):
+    """У статьи нет размеченных тем для пересчёта весов."""
+
+    public_message = "Нельзя оценить статью без тем"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
 
 
 class NewsService:
@@ -32,6 +69,60 @@ class NewsService:
             items=[self._to_item(article, categories.get(article.id, [])) for article in articles],
             feeds=feeds,
         )
+
+    @transactional
+    async def rate_article(
+        self,
+        guest_id: UUID,
+        article_id: UUID,
+        value: NewsRatingValue,
+        *,
+        commit: bool,
+    ) -> None:
+        """Сохраняет отметку профиля и точно пересчитывает веса всех его тем.
+
+        Блокировка строки профиля сериализует конкурентные отметки одного профиля,
+        чтобы пересчёт весов не потерял изменения соседней транзакции.
+        """
+        profile_id = await self.session.scalar(
+            select(Profile.id).where(Profile.id == guest_id).with_for_update()
+        )
+        if profile_id is None:
+            raise NewsProfileNotFoundError()
+        article = await self.session.get(NewsArticle, article_id)
+        if article is None:
+            raise NewsArticleNotFoundError()
+        if not article.news_topics:
+            raise NewsArticleWithoutTopicsError()
+
+        await self.session.execute(
+            insert(NewsRating)
+            .values(profile_id=profile_id, article_id=article_id, value=value.value)
+            .on_conflict_do_update(
+                index_elements=[NewsRating.profile_id, NewsRating.article_id],
+                set_={"value": value.value, "updated_at": func.now()},
+            )
+        )
+        rows = (
+            await self.session.execute(
+                select(NewsRating.value, NewsArticle.news_topics)
+                .join(NewsArticle, NewsArticle.id == NewsRating.article_id)
+                .where(NewsRating.profile_id == profile_id)
+            )
+        ).all()
+        weights = calculate_topic_weights([(rating_value, topics) for rating_value, topics in rows])
+        await self.session.execute(
+            delete(NewsTopicWeight).where(NewsTopicWeight.profile_id == profile_id)
+        )
+        if weights:
+            await self.session.execute(
+                insert(NewsTopicWeight).values(
+                    [
+                        {"profile_id": profile_id, "topic": topic, "weight": weight}
+                        for topic, weight in weights.items()
+                    ]
+                )
+            )
 
     async def _load_feeds(self) -> list[NewsFeed]:
         rows = await self.session.scalars(

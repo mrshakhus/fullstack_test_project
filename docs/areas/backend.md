@@ -227,6 +227,16 @@ ISO 8601), `rss_categories` (RSS-рубрики `science`, `health`, `technology
 не возвращается. Успешный ответ помечен `Cache-Control: no-store`. Запрос не обращается к RSS
 и не сохраняет статьи; RSS опрашивает только ручной сборщик.
 
+`PUT /api/news/{article_id}/rating` сохраняет отметку профиля. Тело `{value}` принимает
+`interesting` или `not_interesting`; лишние поля и другие значения дают `422`. Нужны гостевые
+cookie (`401`) и совпадающий `Origin` (`403`). Если профиль или статья не найдены — `404`;
+если у статьи `news_topics` `null` или `[]` — `409`, отметка не сохраняется. Успех — `204` без тела.
+В одной транзакции строка `news_ratings` создаётся или обновляется, затем `news_topic_weights`
+профиля пересчитываются из всех его отметок: каждая уникальная тема статьи даёт `+1` за
+`interesting` и `-1` за `not_interesting`, сумма ограничивается диапазоном `[-2, 2]`, нулевые веса
+не хранятся. Ответы помечены `Cache-Control: no-store`. Чтения отметок и весов в выдаче,
+удаления отметки и сброса адаптации пока нет.
+
 | ID ленты | Источник и RSS | Рубрика | Допустимые ссылки |
 |---|---|---|---|
 | `sciencedaily-science` | Science Daily: [Science] | `science` | `www.sciencedaily.com/releases/…` |
@@ -258,8 +268,9 @@ UUID с FK на `news_articles.id` и `ON DELETE CASCADE`, `feed_id` — стр�
 обе таблицы одной транзакцией после опроса RSS; API читает связи и статусы при выдаче.
 
 [Модели `NewsRating` и `NewsTopicWeight`](../../backend/app/db/models/news_article.py)
-описывают таблицы для будущих отметок и адаптации новостей; текущие API и ранжирование их пока
-не используют. `news_ratings` хранит одну отметку профиля на статью: `profile_id` — UUID с FK на
+описывают таблицы отметок и адаптации новостей; запись отметок использует
+`PUT /api/news/{article_id}/rating`, а чтение новостей и ранжирование их пока не используют.
+`news_ratings` хранит одну отметку профиля на статью: `profile_id` — UUID с FK на
 `profiles.id` и `ON DELETE CASCADE`, `article_id` — UUID с FK на `news_articles.id` и
 `ON DELETE CASCADE`, `value` (`TEXT`) ограничен CHECK значениями `interesting` и
 `not_interesting`, `updated_at` — обязательный `TIMESTAMPTZ` с `server_default=now()`.

@@ -1,11 +1,23 @@
-from fastapi import APIRouter, Depends, Response
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.news.schemas import NewsRead
-from app.api.news.service import NewsService
+from app.api.guest_session.dependencies import require_guest_id, require_same_origin
+from app.api.news.schemas import NewsRatingWrite, NewsRead
+from app.api.news.service import (
+    NewsArticleNotFoundError,
+    NewsArticleWithoutTopicsError,
+    NewsProfileNotFoundError,
+    NewsService,
+)
+from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
 from app.db.session import get_async_session
 
 router = APIRouter(prefix="/news", tags=["news"])
+
+_RATING_NOT_FOUND = {"description": "Профиль или статья не найдены"}
+_RATING_WITHOUT_TOPICS = {"description": NewsArticleWithoutTopicsError.public_message}
 
 
 @router.get("")
@@ -16,3 +28,28 @@ async def list_news(
     news = await NewsService(session).load_news()
     response.headers["Cache-Control"] = "no-store"
     return news
+
+
+@router.put(
+    "/{article_id}/rating",
+    status_code=204,
+    dependencies=[Depends(require_same_origin)],
+    responses={
+        401: GUEST_SESSION_REQUIRED,
+        403: ORIGIN_FORBIDDEN,
+        404: _RATING_NOT_FOUND,
+        409: _RATING_WITHOUT_TOPICS,
+    },
+)
+async def rate_article(
+    article_id: UUID,
+    data: NewsRatingWrite,
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
+) -> None:
+    try:
+        await NewsService(session).rate_article(guest_id, article_id, data.value, commit=True)
+    except (NewsProfileNotFoundError, NewsArticleNotFoundError) as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except NewsArticleWithoutTopicsError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
