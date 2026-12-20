@@ -4,11 +4,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.news.feeds import FEEDS, RssCategory
-from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRead, NewsView
+from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRead
 from app.db.models import NewsArticle, NewsArticleFeed, NewsFeedStatus
 from app.news_topics import NewsTopic
 
-_MAX_NEWS_ITEMS = 20
 _MAX_CANDIDATES_PER_FEED = 20
 _FEED_IDS = tuple(feed.id for feed in FEEDS)
 
@@ -19,17 +18,15 @@ class NewsService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def load_news(self, *, view: NewsView = NewsView.RECENT) -> NewsRead:
-        """Возвращает статьи из БД по режиму и статусы всех лент реестра.
+    async def load_news(self) -> NewsRead:
+        """Возвращает кандидатов из БД и статусы всех лент реестра.
 
-        Статус ленты информационный: статьи недоступных лент остаются в выдаче,
-        а отсутствие строки статуса считается `unavailable`.
+        Кандидаты — до 20 свежих уникальных статей каждой ленты. Статус ленты
+        информационный: статьи недоступных лент остаются в выдаче, а отсутствие
+        строки статуса считается `unavailable`.
         """
         feeds = await self._load_feeds()
-        if view is NewsView.CANDIDATES:
-            articles = await self._load_candidate_articles()
-        else:
-            articles = await self._load_recent_articles()
+        articles = await self._load_candidate_articles()
         categories = await self._load_categories([article.id for article in articles])
         return NewsRead(
             items=[self._to_item(article, categories.get(article.id, [])) for article in articles],
@@ -50,23 +47,6 @@ class NewsService:
             )
             for feed in FEEDS
         ]
-
-    async def _load_recent_articles(self) -> list[NewsArticle]:
-        linked = (
-            select(NewsArticleFeed.article_id)
-            .where(
-                NewsArticleFeed.article_id == NewsArticle.id,
-                NewsArticleFeed.feed_id.in_(_FEED_IDS),
-            )
-            .exists()
-        )
-        statement = (
-            select(NewsArticle)
-            .where(linked)
-            .order_by(NewsArticle.published_at.desc(), NewsArticle.url)
-            .limit(_MAX_NEWS_ITEMS)
-        )
-        return list(await self.session.scalars(statement))
 
     async def _load_candidate_articles(self) -> list[NewsArticle]:
         ranked_links = (

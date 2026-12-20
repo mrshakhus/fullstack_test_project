@@ -1,5 +1,4 @@
 import type {
-  ListNewsApiNewsGetData,
   NewsFeed,
   NewsItem,
   NewsRead,
@@ -8,8 +7,7 @@ import type {
 import { isNewsTopic } from '../lib/news-topics';
 import { apiRequest } from './request';
 
-const path: ListNewsApiNewsGetData['url'] = '/api/news';
-const query = { view: 'candidates' } satisfies NonNullable<ListNewsApiNewsGetData['query']>;
+const path = '/api/news';
 const maxCandidates = 120;
 const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
@@ -65,7 +63,7 @@ function isNewsRead(value: unknown): value is NewsRead {
 }
 
 export async function getNews(signal: AbortSignal): Promise<NewsResult> {
-  const response = await apiRequest(`${path}?${new URLSearchParams(query)}`, { signal });
+  const response = await apiRequest(path, { signal });
   if (response.status !== 200) {
     throw new Error(`News API returned HTTP ${response.status}`);
   }

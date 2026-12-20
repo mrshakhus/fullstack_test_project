@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { HabitListRead, HabitRead } from '../../src/shared/api/generated/types.gen';
-import { emptyNews, newsCandidatesPath } from './news-fixtures';
+import { emptyNews, newsPath } from './news-fixtures';
 
 const habit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0e', name: 'Читать десять минут' };
 const anotherHabit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0f', name: 'Разминка' };
 const completions = `/api/habits/${habit.id}/completions`;
 const today = '2026-03-01';
 const previous = '2026-02-28';
-const newsCall = `GET ${newsCandidatesPath}`;
+const newsCall = `GET ${newsPath}`;
 
 function pauseResponse() {
   let release: (() => void) | undefined;

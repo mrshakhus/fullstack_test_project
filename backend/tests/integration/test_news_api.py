@@ -3,7 +3,6 @@ from datetime import UTC, datetime
 from uuid import uuid4
 
 import httpx
-import pytest
 import pytest_asyncio
 from pydantic import SecretStr
 from sqlalchemy import delete
@@ -247,12 +246,10 @@ async def test_news_reads_linked_articles_with_topics_categories_and_statuses(
     }
 
 
-@pytest.mark.parametrize("view", [None, "candidates"], ids=["default", "candidates"])
 async def test_news_returns_articles_when_all_feed_statuses_are_unavailable(
     news_client: httpx.AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
     article_urls: set[str],
-    view: str | None,
 ) -> None:
     """Отсутствие статусов всех лент не скрывает сохранённые статьи и не даёт 503."""
     url = f"https://www.sciencedaily.com/releases/{uuid4().hex}.htm"
@@ -262,9 +259,7 @@ async def test_news_returns_articles_when_all_feed_statuses_are_unavailable(
         [(_article(url, news_topics=None), {SCIENCEDAILY_SCIENCE_FEED.id})],
     )
 
-    response = await news_client.get(
-        _NEWS_PATH, params={"view": view} if view is not None else None
-    )
+    response = await news_client.get(_NEWS_PATH)
 
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
@@ -289,14 +284,11 @@ async def test_news_returns_articles_when_all_feed_statuses_are_unavailable(
     ]
 
 
-@pytest.mark.parametrize("view", [None, "candidates"], ids=["default", "candidates"])
 async def test_news_returns_empty_items_without_stored_articles(
-    news_client: httpx.AsyncClient, view: str | None
+    news_client: httpx.AsyncClient,
 ) -> None:
     """Пустая БД и отсутствие статусов дают 200 с пустой выдачей и всеми unavailable."""
-    response = await news_client.get(
-        _NEWS_PATH, params={"view": view} if view is not None else None
-    )
+    response = await news_client.get(_NEWS_PATH)
 
     assert response.status_code == 200
     assert response.json() == {
@@ -312,12 +304,12 @@ async def test_news_returns_empty_items_without_stored_articles(
     }
 
 
-async def test_news_recent_returns_20_newest_unique_articles(
+async def test_news_returns_20_newest_unique_candidates(
     news_client: httpx.AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
     article_urls: set[str],
 ) -> None:
-    """Режим recent берёт 20 самых свежих статей; связи с двумя лентами не дублируют статью."""
+    """Кандидаты берут 20 свежих статей ленты; связи с двумя лентами не дублируют статью."""
     run_id = uuid4().hex
     entries: list[tuple[NewsArticle, set[str]]] = []
     for index in range(22):
@@ -382,17 +374,13 @@ async def test_news_candidates_take_20_newest_articles_per_feed(
             )
     await _store_news(session_factory, article_urls, entries)
 
-    candidates_response = await news_client.get(_NEWS_PATH, params={"view": "candidates"})
-    recent_response = await news_client.get(_NEWS_PATH)
+    response = await news_client.get(_NEWS_PATH)
 
-    assert candidates_response.status_code == 200
-    assert candidates_response.headers["cache-control"] == "no-store"
-    candidate_items = candidates_response.json()["items"]
-    assert [item["title"] for item in candidate_items] == [
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert [item["title"] for item in response.json()["items"]] == [
         f"{label} {index}" for _, label, _ in feed_specs for index in range(20, 0, -1)
     ]
-    assert recent_response.status_code == 200
-    assert recent_response.json()["items"] == candidate_items[:20]
 
 
 async def test_news_candidates_include_category_of_feed_outside_its_top_20(
@@ -431,11 +419,12 @@ async def test_news_candidates_include_category_of_feed_outside_its_top_20(
         )
     await _store_news(session_factory, article_urls, entries)
 
-    response = await news_client.get(_NEWS_PATH, params={"view": "candidates"})
+    response = await news_client.get(_NEWS_PATH)
 
     assert response.status_code == 200
     items = response.json()["items"]
     titles = {item["title"] for item in items}
+    assert len(items) == 21
     assert "Shared candidate" in titles
     assert "Health 1" not in titles
     assert "Health 21" in titles
@@ -446,27 +435,16 @@ async def test_news_candidates_include_category_of_feed_outside_its_top_20(
     ]
 
 
-async def test_news_rejects_an_unknown_view(news_client: httpx.AsyncClient) -> None:
-    """Неизвестный `view` даёт `422` с указанием query-параметра."""
-    response = await news_client.get(_NEWS_PATH, params={"view": "invalid"})
-
-    assert response.status_code == 422
-    [error] = response.json()["detail"]
-    assert error["loc"] == ["query", "view"]
-
-
 async def test_news_openapi_documents_topics_and_has_no_503(
     news_client: httpx.AsyncClient,
 ) -> None:
-    """OpenAPI описывает `topics`, режимы выдачи и не содержит ответа `503`."""
+    """OpenAPI описывает `topics`, не содержит параметра `view` и ответа `503`."""
     schema = (await news_client.get("/openapi.json")).json()
 
     operation = schema["paths"][_NEWS_PATH]["get"]
-    [view] = operation["parameters"]
-    assert (view["name"], view["in"], view["required"]) == ("view", "query", False)
-    assert view["schema"]["default"] == "recent"
-    assert schema["components"]["schemas"]["NewsView"]["enum"] == ["recent", "candidates"]
-    assert set(operation["responses"]) == {"200", "422"}
+    assert "parameters" not in operation
+    assert "NewsView" not in schema["components"]["schemas"]
+    assert set(operation["responses"]) == {"200"}
     assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/NewsRead"
     }

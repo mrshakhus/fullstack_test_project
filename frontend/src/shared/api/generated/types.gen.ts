@@ -159,11 +159,6 @@ export type NewsRead = {
 export type NewsTopic = 'space_and_astronomy' | 'engineering_and_technology' | 'earth_and_environment' | 'physics_and_chemistry' | 'biology_and_evolution' | 'energy' | 'health_medicine_and_nutrition' | 'psychology_and_behavior' | 'history_and_archaeology' | 'education' | 'business_and_industry' | 'ai_and_computing';
 
 /**
- * NewsView
- */
-export type NewsView = 'recent' | 'candidates';
-
-/**
  * ProfileRead
  */
 export type ProfileRead = {
@@ -533,23 +528,9 @@ export type HabitHistoryApiHabitsHabitIdCompletionsGetResponse = HabitHistoryApi
 export type ListNewsApiNewsGetData = {
     body?: never;
     path?: never;
-    query?: {
-        /**
-         * Режим выдачи: recent — до 20 всего, candidates — до 20 из каждой ленты.
-         */
-        view?: NewsView;
-    };
+    query?: never;
     url: '/api/news';
 };
-
-export type ListNewsApiNewsGetErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type ListNewsApiNewsGetError = ListNewsApiNewsGetErrors[keyof ListNewsApiNewsGetErrors];
 
 export type ListNewsApiNewsGetResponses = {
     /**

@@ -6,11 +6,6 @@ from app.api.news.feeds import RssCategory
 from app.news_topics import NewsTopic
 
 
-class NewsView(StrEnum):
-    RECENT = auto()
-    CANDIDATES = auto()
-
-
 class FeedStatus(StrEnum):
     OK = auto()
     UNAVAILABLE = auto()

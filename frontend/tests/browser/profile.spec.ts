@@ -1,13 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { ProfileRead, ProfileWrite } from '../../src/shared/api/generated/types.gen';
-import { emptyNews, newsCandidatesPath } from './news-fixtures';
+import { emptyNews, newsPath } from './news-fixtures';
 
 test('после ошибки сохранения черновик остаётся и его можно отправить повторно', async ({ page }) => {
   const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['space_and_astronomy'] };
   const savedProfile: ProfileRead = { ...draft, age: 26, zodiac_sign: 'taurus' };
   const calls: string[] = [];
   const saveBodies: unknown[] = [];
-  const newsCall = `GET ${newsCandidatesPath}`;
+  const newsCall = `GET ${newsPath}`;
 
   await page.route('/api/**', async (route) => {
     const request = route.request();

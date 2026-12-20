@@ -1,6 +1,6 @@
 import type { NewsRead } from '../../src/shared/api/generated/types.gen';
 
-export const newsCandidatesPath = '/api/news?view=candidates';
+export const newsPath = '/api/news';
 
 export const emptyNews: NewsRead = {
   items: [],

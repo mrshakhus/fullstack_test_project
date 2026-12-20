@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { ProfileRead } from '../../src/shared/api/generated/types.gen';
-import { emptyNews, newsCandidatesPath } from './news-fixtures';
+import { emptyNews, newsPath } from './news-fixtures';
 
 const taurusProfile: ProfileRead = {
   birth_date: '2000-05-01', interests: ['physics_and_chemistry'], zodiac_sign: 'taurus', age: 25,
@@ -8,7 +8,7 @@ const taurusProfile: ProfileRead = {
 const ariesProfile: ProfileRead = {
   ...taurusProfile, birth_date: '2000-04-01', zodiac_sign: 'aries',
 };
-const newsCall = `GET ${newsCandidatesPath}`;
+const newsCall = `GET ${newsPath}`;
 
 async function stubApi(page: Page, profile: (route: Route) => Promise<void>, sessionStatus = 204) {
   const calls: string[] = [];

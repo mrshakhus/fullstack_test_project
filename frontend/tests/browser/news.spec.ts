@@ -1,6 +1,6 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 import type { NewsItem, NewsRead, ProfileRead, ProfileWrite } from '../../src/shared/api/generated/types.gen';
-import { emptyNews, newsCandidatesPath } from './news-fixtures';
+import { emptyNews, newsPath } from './news-fixtures';
 
 const first: NewsItem = {
   title: 'What scientists learned about the ocean and the life it supports',
@@ -64,7 +64,7 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
     switch (`${request.method()} ${pathname}`) {
       case 'GET /api/news':
         newsRequests.push(pathname + search);
-        expect(pathname + search).toBe(newsCandidatesPath);
+        expect(pathname + search).toBe(newsPath);
         expect(request.postData()).toBeNull();
         await news(route);
         break;
@@ -168,7 +168,7 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
     expect((await habitsAfterDateChange).status()).toBe(200);
     await expect(page.getByLabel('Выбранная дата')).toHaveValue('2026-02-28');
     await expect(links).toHaveText(titles);
-    expect(requests).toEqual([newsCandidatesPath]);
+    expect(requests).toEqual([newsPath]);
 
     await habits.getByRole('button', { name: 'Добавить привычку' }).press('Tab');
     const roll = dice.getByRole('button', { name: 'Бросить кубик' });
@@ -209,7 +209,7 @@ test('новости загружаются до ответа гостевой �
   session.release();
   await expect(page.getByRole('alert')).toHaveText('Не удалось открыть гостевую сессию.');
   await expect(tile.getByRole('link')).toHaveText(first.title);
-  expect(requests).toEqual([newsCandidatesPath]);
+  expect(requests).toEqual([newsPath]);
 });
 
 test('новости меняют порядок только по сохранённым интересам, в том числе после перезагрузки', async ({ page }) => {
@@ -275,7 +275,7 @@ test('новости меняют порядок только по сохран�
   await expect(profile.getByRole('status')).toHaveText('Профиль сохранён.');
   await expect(links).toHaveText(rankedTitles);
   await expect(explanation).toBeVisible();
-  expect(requests).toEqual([newsCandidatesPath]);
+  expect(requests).toEqual([newsPath]);
 
   await space.uncheck();
   await save.click();
@@ -284,7 +284,7 @@ test('новости меняют порядок только по сохран�
   await expect(links).toHaveText(rankedTitles);
   await expect(explanation).toBeVisible();
   expect(saveBodies).toEqual([draft, { ...draft, interests: [] }]);
-  expect(requests).toEqual([newsCandidatesPath]);
+  expect(requests).toEqual([newsPath]);
   expect(profileLoads).toBe(1);
 
   await page.reload();
@@ -295,7 +295,7 @@ test('новости меняют порядок только по сохран�
   await expect(space).toBeChecked();
   await expect(links).toHaveText(rankedTitles);
   await expect(explanation).toBeVisible();
-  expect(requests).toEqual([newsCandidatesPath, newsCandidatesPath]);
+  expect(requests).toEqual([newsPath, newsPath]);
   expect(profileLoads).toBe(2);
 });
 
@@ -465,7 +465,7 @@ test('ответ 503 считается ошибкой, повтор возвр�
   await expect(tile.getByRole('alert')).toHaveCount(0);
   await expect(tile.getByText('устаревшими', { exact: false })).toHaveCount(0);
   await expect(retry).toHaveCount(0);
-  expect(requests).toEqual([newsCandidatesPath, newsCandidatesPath]);
+  expect(requests).toEqual([newsPath, newsPath]);
 });
 
 const failures: { label: string; respond: (route: Route) => Promise<void> }[] = [

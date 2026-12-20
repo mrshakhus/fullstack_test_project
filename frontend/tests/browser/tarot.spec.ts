@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { emptyNews, newsCandidatesPath } from './news-fixtures';
+import { emptyNews, newsPath } from './news-fixtures';
 
 const today = '2026-03-01';
 const yesterday = '2026-02-28';
@@ -25,7 +25,7 @@ async function openDashboard(page: Page, sessionStatus = 204) {
       case 'GET /api/habits':
         await route.fulfill({ json: { date: searchParams.get('date'), items: [], next_offset: null } });
         break;
-      case `GET ${newsCandidatesPath}`:
+      case `GET ${newsPath}`:
         await route.fulfill({ json: emptyNews });
         break;
       default:
