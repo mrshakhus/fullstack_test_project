@@ -1,20 +1,14 @@
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AsyncExitStack
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-import pytest_asyncio
-from pydantic import SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.guest_session import router as guest_session_router
-from app.config.base import ApiSettings, Settings
 from app.db.models import Habit, HabitCompletion, Profile
-from app.main import create_app
 
 ORIGIN = "https://testserver"
 HABITS = "/api/habits"
@@ -23,54 +17,6 @@ DAY = "2026-12-10"
 ADJACENT_DAY = "2026-12-11"
 
 type OpenClient = Callable[..., Awaitable[httpx.AsyncClient]]
-
-
-@pytest_asyncio.fixture
-async def new_client(
-    test_settings: Settings,
-    issued_guest_ids: list[UUID],
-) -> AsyncIterator[OpenClient]:
-    """Открывает независимые HTTP-клиенты с гостевой сессией или без неё."""
-    settings = ApiSettings.model_validate(
-        test_settings.model_dump() | {"guest_session_secret": SecretStr("x" * 32)}
-    )
-    app = create_app(settings)
-    transport = httpx.ASGITransport(app=app)
-    async with app.router.lifespan_context(app), AsyncExitStack() as stack:
-
-        async def open_client(*, start_session: bool = True) -> httpx.AsyncClient:
-            client = await stack.enter_async_context(
-                httpx.AsyncClient(transport=transport, base_url=ORIGIN)
-            )
-            if start_session:
-                response = await client.post("/api/guest-session", headers={"Origin": ORIGIN})
-                assert response.status_code == 204
-            return client
-
-        yield open_client
-
-
-@pytest_asyncio.fixture
-async def issued_guest_ids(
-    session_factory: async_sessionmaker[AsyncSession],
-    monkeypatch: pytest.MonkeyPatch,
-) -> AsyncIterator[list[UUID]]:
-    """Запоминает выданные UUID и очищает только данные созданных тестом гостей."""
-    guest_ids: list[UUID] = []
-
-    def issue_guest_id() -> UUID:
-        guest_id = uuid4()
-        guest_ids.append(guest_id)
-        return guest_id
-
-    monkeypatch.setattr(guest_session_router, "uuid4", issue_guest_id)
-    try:
-        yield guest_ids
-    finally:
-        if guest_ids:
-            # Внешний ключ удаляет отметки только у привычек созданных здесь гостей.
-            async with session_factory.begin() as cleanup:
-                await cleanup.execute(delete(Habit).where(Habit.guest_id.in_(guest_ids)))
 
 
 async def _create_habit_via_api(client: httpx.AsyncClient) -> str:
@@ -83,7 +29,7 @@ async def _create_habit_via_api(client: httpx.AsyncClient) -> str:
 async def test_create_habit_trims_the_name_and_returns_only_public_fields(
     new_client: OpenClient,
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
 
     response = await guest.post(HABITS, json={"name": "  Читать  "}, headers={"Origin": ORIGIN})
 
@@ -96,7 +42,7 @@ async def test_create_habit_trims_the_name_and_returns_only_public_fields(
 async def test_guest_without_profile_can_mark_read_and_unmark_a_calendar_day(
     new_client: OpenClient, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     empty = await guest.get(HABITS, params={"date": DAY})
     assert empty.status_code == 200
     assert empty.json() == {"date": DAY, "items": [], "next_offset": None}
@@ -137,7 +83,7 @@ async def test_guest_without_profile_can_mark_read_and_unmark_a_calendar_day(
 async def test_parallel_puts_persist_one_mark_for_the_same_day(
     new_client: OpenClient, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     habit_id = await _create_habit_via_api(guest)
     mark_path = f"{HABITS}/{habit_id}/completions/{DAY}"
 
@@ -152,7 +98,7 @@ async def test_parallel_puts_persist_one_mark_for_the_same_day(
 async def test_history_returns_sorted_marks_at_both_inclusive_boundaries(
     new_client: OpenClient,
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     habit_id = await _create_habit_via_api(guest)
     history_path = f"{HABITS}/{habit_id}/completions"
     for day in (ADJACENT_DAY, "2026-12-09", "2026-12-12", DAY):
@@ -167,7 +113,7 @@ async def test_history_returns_sorted_marks_at_both_inclusive_boundaries(
 async def test_habit_pages_are_stable_and_duplicate_names_are_allowed(
     new_client: OpenClient,
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     first = await _create_habit_via_api(guest)
     second = await _create_habit_via_api(guest)
     assert first != second
@@ -187,7 +133,7 @@ async def test_pagination_breaks_creation_time_ties_by_uuid(
     issued_guest_ids: list[UUID],
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     (guest_id,) = issued_guest_ids
     smaller_id = UUID(int=1)
     larger_id = UUID(int=2)
@@ -217,8 +163,8 @@ async def test_pagination_breaks_creation_time_ties_by_uuid(
 
 
 async def test_other_guest_cannot_discover_read_or_update_a_habit(new_client: OpenClient) -> None:
-    owner = await new_client()
-    other = await new_client()
+    owner = await new_client(start_session=True)
+    other = await new_client(start_session=True)
     habit_id = await _create_habit_via_api(owner)
     history_path = f"{HABITS}/{habit_id}/completions"
     params = {"from_date": DAY, "to_date": ADJACENT_DAY}
@@ -266,7 +212,7 @@ async def test_habits_require_a_guest_session(
     params: dict[str, str] | None,
     body: dict[str, str] | None,
 ) -> None:
-    owner = await new_client()
+    owner = await new_client(start_session=True)
     habit_id = await _create_habit_via_api(owner)
     client = await new_client(start_session=False)
 
@@ -280,7 +226,7 @@ async def test_habits_require_a_guest_session(
 
 
 async def test_foreign_origin_cannot_create_or_change_habits(new_client: OpenClient) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     habit_id = await _create_habit_via_api(guest)
     history_path = f"{HABITS}/{habit_id}/completions"
     assert (await guest.put(f"{history_path}/{DAY}")).status_code == 204
@@ -330,7 +276,7 @@ def _assert_validation_error(
 async def test_create_rejects_invalid_body_without_writing(
     new_client: OpenClient, body: dict[str, str], field: str, error_type: str
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     existing_id = await _create_habit_via_api(guest)
 
     response = await guest.post(HABITS, json=body)
@@ -353,7 +299,7 @@ async def test_create_rejects_invalid_body_without_writing(
 async def test_list_rejects_invalid_query(
     new_client: OpenClient, params: dict[str, str | int], field: str, error_type: str
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
 
     response = await guest.get(HABITS, params=params)
 
@@ -381,7 +327,7 @@ async def test_mark_rejects_invalid_path_without_writing(
     field: str,
     error_type: str,
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     habit_id = await _create_habit_via_api(guest)
 
     response = await guest.put(path_template.format(habit_id=habit_id))
@@ -406,7 +352,7 @@ async def test_mark_rejects_invalid_path_without_writing(
 async def test_history_explains_why_range_is_invalid(
     new_client: OpenClient, start: str, end: str, reason: str
 ) -> None:
-    guest = await new_client()
+    guest = await new_client(start_session=True)
     habit_id = await _create_habit_via_api(guest)
 
     response = await guest.get(

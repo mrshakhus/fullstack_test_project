@@ -1,26 +1,21 @@
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AsyncExitStack
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, tzinfo
 from http.cookies import SimpleCookie
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import httpx
 import pytest
-import pytest_asyncio
-from pydantic import SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.guest_session import dependencies
 from app.api.guest_session import router as guest_session_router
 from app.api.profile import router as profile_router
 from app.api.profile.service import ZodiacSign
-from app.config.base import ApiSettings, Settings
 from app.db.models import Profile
-from app.main import create_app
 from app.news_topics import NewsTopic
 
 _ORIGIN = "https://testserver"
@@ -50,47 +45,6 @@ def freeze_profile_date(monkeypatch: pytest.MonkeyPatch) -> None:
         return fixed.replace(tzinfo=None) if tz is None else fixed.astimezone(tz)
 
     monkeypatch.setattr(profile_router, "datetime", SimpleNamespace(now=fixed_now))
-
-
-@pytest_asyncio.fixture
-async def issued_guest_ids(
-    monkeypatch: pytest.MonkeyPatch, session_factory: async_sessionmaker[AsyncSession]
-) -> AsyncIterator[list[UUID]]:
-    """Запоминает выданные в тесте UUID, не разбирая внутренний формат cookie."""
-    issued: list[UUID] = []
-
-    def issue_uuid() -> UUID:
-        guest_id = uuid4()
-        issued.append(guest_id)
-        return guest_id
-
-    monkeypatch.setattr(guest_session_router, "uuid4", issue_uuid)
-    try:
-        yield issued
-    finally:
-        if issued:
-            async with session_factory.begin() as cleanup:
-                await cleanup.execute(delete(Profile).where(Profile.id.in_(issued)))
-
-
-@pytest_asyncio.fixture
-async def new_client(
-    test_settings: Settings, issued_guest_ids: list[UUID]
-) -> AsyncIterator[OpenClient]:
-    """Открывает клиенты с раздельными cookie на одном тестовом приложении."""
-    settings = ApiSettings.model_validate(
-        test_settings.model_dump()
-        | {"guest_session_secret": SecretStr("synthetic-signing-key-for-integration-only")}
-    )
-    app = create_app(settings)
-    transport = httpx.ASGITransport(app=app)
-    async with app.router.lifespan_context(app), AsyncExitStack() as stack:
-
-        async def open_client() -> httpx.AsyncClient:
-            client = httpx.AsyncClient(transport=transport, base_url=_ORIGIN)
-            return await stack.enter_async_context(client)
-
-        yield open_client
 
 
 @pytest.fixture

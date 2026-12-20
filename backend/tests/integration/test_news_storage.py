@@ -1,14 +1,12 @@
 import json
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from uuid import uuid4
 from xml.sax.saxutils import escape
 
 import httpx
 import pytest
-import pytest_asyncio
 from pydantic import SecretStr
-from sqlalchemy import delete, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.news.cloudflare import MAX_TITLE_BATCH_SIZE, CloudflareNewsTopicError
@@ -36,31 +34,6 @@ _SCIENCE_FEED_URL = "https://www.sciencedaily.com/rss/top/science.xml"
 _HEALTH_FEED_URL = "https://www.sciencedaily.com/rss/top/health.xml"
 _CLOUDFLARE_ACCOUNT_ID = "synthetic-account-id"
 _CLOUDFLARE_TOKEN = SecretStr("synthetic-cloudflare-token")
-
-
-@pytest_asyncio.fixture
-async def article_urls(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncIterator[set[str]]:
-    """Удаляет только зарегистрированные URL, даже если проверка упала после commit."""
-    urls: set[str] = set()
-    try:
-        yield urls
-    finally:
-        async with session_factory.begin() as session:
-            await session.execute(delete(NewsArticle).where(NewsArticle.url.in_(urls)))
-
-
-@pytest_asyncio.fixture
-async def clean_feed_statuses(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncIterator[None]:
-    """Удаляет статусы лент после теста, даже если проверка упала после commit."""
-    try:
-        yield
-    finally:
-        async with session_factory.begin() as session:
-            await session.execute(delete(NewsFeedStatus))
 
 
 def _rss(*items: str) -> httpx.Response:

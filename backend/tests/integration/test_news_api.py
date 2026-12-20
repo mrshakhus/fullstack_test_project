@@ -5,7 +5,6 @@ from uuid import uuid4
 import httpx
 import pytest_asyncio
 from pydantic import SecretStr
-from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.news.feeds import (
@@ -42,21 +41,6 @@ async def news_client(test_settings: Settings) -> AsyncIterator[httpx.AsyncClien
         httpx.AsyncClient(transport=transport, base_url="https://testserver") as client,
     ):
         yield client
-
-
-@pytest_asyncio.fixture
-async def article_urls(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncIterator[set[str]]:
-    """Удаляет созданные тестом статьи со связями и все статусы лент после проверки."""
-    urls: set[str] = set()
-    try:
-        yield urls
-    finally:
-        async with session_factory.begin() as session:
-            if urls:
-                await session.execute(delete(NewsArticle).where(NewsArticle.url.in_(urls)))
-            await session.execute(delete(NewsFeedStatus))
 
 
 def _expected_feeds(
@@ -143,6 +127,7 @@ async def test_news_reads_linked_articles_with_topics_categories_and_statuses(
     news_client: httpx.AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
     article_urls: set[str],
+    clean_feed_statuses: None,
 ) -> None:
     """API отдаёт статьи из БД с темами и рубриками всех лент; старые без связей скрыты.
 

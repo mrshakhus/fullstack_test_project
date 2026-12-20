@@ -1,20 +1,14 @@
-from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import AsyncExitStack
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
-import pytest_asyncio
-from pydantic import SecretStr
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.guest_session import router as guest_session_router
 from app.api.news.schemas import NewsRatingValue
-from app.config.base import ApiSettings, Settings
-from app.db.models import NewsArticle, NewsRating, NewsTopicWeight, Profile
-from app.main import create_app
+from app.db.models import NewsArticle, NewsRating, NewsTopicWeight
 from app.news_topics import NewsTopic
 
 _ORIGIN = "https://testserver"
@@ -25,60 +19,6 @@ _DEFAULT_PUBLISHED_AT = datetime(2026, 12, 12, 8, tzinfo=UTC)
 _NO_TOPICS: list[NewsTopic] = []
 
 type OpenClient = Callable[[], Awaitable[httpx.AsyncClient]]
-
-
-@pytest_asyncio.fixture
-async def new_client(test_settings: Settings) -> AsyncIterator[OpenClient]:
-    """Открывает независимые HTTP-клиенты с раздельными cookie на одном приложении."""
-    settings = ApiSettings.model_validate(
-        test_settings.model_dump()
-        | {"guest_session_secret": SecretStr("synthetic-signing-key-for-integration-only")}
-    )
-    app = create_app(settings)
-    transport = httpx.ASGITransport(app=app)
-    async with app.router.lifespan_context(app), AsyncExitStack() as stack:
-
-        async def open_client() -> httpx.AsyncClient:
-            client = httpx.AsyncClient(transport=transport, base_url=_ORIGIN)
-            return await stack.enter_async_context(client)
-
-        yield open_client
-
-
-@pytest_asyncio.fixture
-async def issued_guest_ids(
-    session_factory: async_sessionmaker[AsyncSession],
-    monkeypatch: pytest.MonkeyPatch,
-) -> AsyncIterator[list[UUID]]:
-    """Запоминает выданные UUID и удаляет профили с отметками и весами после теста."""
-    guest_ids: list[UUID] = []
-
-    def issue_guest_id() -> UUID:
-        guest_id = uuid4()
-        guest_ids.append(guest_id)
-        return guest_id
-
-    monkeypatch.setattr(guest_session_router, "uuid4", issue_guest_id)
-    try:
-        yield guest_ids
-    finally:
-        if guest_ids:
-            async with session_factory.begin() as cleanup:
-                await cleanup.execute(delete(Profile).where(Profile.id.in_(guest_ids)))
-
-
-@pytest_asyncio.fixture
-async def article_urls(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncIterator[list[str]]:
-    """Удаляет созданные тестом статьи; связанные отметки удаляются каскадом."""
-    urls: list[str] = []
-    try:
-        yield urls
-    finally:
-        if urls:
-            async with session_factory.begin() as cleanup:
-                await cleanup.execute(delete(NewsArticle).where(NewsArticle.url.in_(urls)))
 
 
 async def _start_profile(client: httpx.AsyncClient) -> None:
@@ -93,7 +33,7 @@ async def _start_profile(client: httpx.AsyncClient) -> None:
 
 async def _store_article(
     sessions: async_sessionmaker[AsyncSession],
-    urls: list[str],
+    urls: set[str],
     *,
     topics: list[NewsTopic] | None = None,
 ) -> UUID:
@@ -109,7 +49,7 @@ async def _store_article(
         session.add(article)
         await session.flush()
         article_id = article.id
-    urls.append(url)
+    urls.add(url)
     return article_id
 
 
@@ -141,7 +81,7 @@ async def test_rating_creates_repeats_and_changes_rating_and_weights(
     new_client: OpenClient,
     issued_guest_ids: list[UUID],
     session_factory: async_sessionmaker[AsyncSession],
-    article_urls: list[str],
+    article_urls: set[str],
 ) -> None:
     """PUT сохраняет отметку, повтор идемпотентен, смена меняет знак весов тем."""
     client = await new_client()
@@ -198,7 +138,7 @@ async def test_weights_are_recomputed_from_all_ratings_and_clamped(
     new_client: OpenClient,
     issued_guest_ids: list[UUID],
     session_factory: async_sessionmaker[AsyncSession],
-    article_urls: list[str],
+    article_urls: set[str],
 ) -> None:
     """После насыщения и смены отметки веса считаются заново, нулевые не хранятся."""
     client = await new_client()
@@ -247,7 +187,7 @@ async def test_profiles_have_independent_ratings_and_weights(
     new_client: OpenClient,
     issued_guest_ids: list[UUID],
     session_factory: async_sessionmaker[AsyncSession],
-    article_urls: list[str],
+    article_urls: set[str],
 ) -> None:
     """Отметки и веса одного профиля не меняются от действий другого на той же статье."""
     owner = await new_client()
@@ -290,7 +230,7 @@ async def test_invalid_rating_payload_is_rejected_without_saving(
     new_client: OpenClient,
     issued_guest_ids: list[UUID],
     session_factory: async_sessionmaker[AsyncSession],
-    article_urls: list[str],
+    article_urls: set[str],
     payload: dict[str, object],
 ) -> None:
     """Неизвестное значение, отсутствие value и лишнее поле дают 422 без записи отметки."""
@@ -310,7 +250,7 @@ async def test_invalid_rating_payload_is_rejected_without_saving(
 async def test_rating_requires_guest_session(
     new_client: OpenClient,
     session_factory: async_sessionmaker[AsyncSession],
-    article_urls: list[str],
+    article_urls: set[str],
 ) -> None:
     """Без гостевой cookie запись отклоняется с 401 и ничего не сохраняет."""
     client = await new_client()
@@ -333,7 +273,7 @@ async def test_rating_rejects_cross_origin_write_without_saving(
     new_client: OpenClient,
     issued_guest_ids: list[UUID],
     session_factory: async_sessionmaker[AsyncSession],
-    article_urls: list[str],
+    article_urls: set[str],
 ) -> None:
     """Чужой Origin даёт 403 и не создаёт отметку или веса."""
     client = await new_client()
@@ -357,7 +297,7 @@ async def test_rating_rejects_cross_origin_write_without_saving(
 async def test_rating_requires_saved_profile(
     new_client: OpenClient,
     session_factory: async_sessionmaker[AsyncSession],
-    article_urls: list[str],
+    article_urls: set[str],
 ) -> None:
     """Без сохранённого профиля отметка отклоняется с 404 и не сохраняется."""
     client = await new_client()
@@ -405,7 +345,7 @@ async def test_rating_rejects_article_without_topics(
     new_client: OpenClient,
     issued_guest_ids: list[UUID],
     session_factory: async_sessionmaker[AsyncSession],
-    article_urls: list[str],
+    article_urls: set[str],
     topics: list[NewsTopic] | None,
 ) -> None:
     """Статья с news_topics null или [] даёт 409 и не сохраняет отметку."""
