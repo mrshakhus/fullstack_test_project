@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -216,6 +217,45 @@ async def test_profiles_have_independent_ratings_and_weights(
     ratings = await _read_ratings(session_factory)
     assert ratings[(owner_id, article_id)].value == NewsRatingValue.INTERESTING
     assert ratings[(other_id, article_id)].value == NewsRatingValue.NOT_INTERESTING
+
+
+async def test_parallel_ratings_for_one_profile_are_serialized(
+    new_client: OpenClient,
+    issued_guest_ids: list[UUID],
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Параллельные PUT разных статей одного профиля не теряют отметки при пересчёте веса."""
+    client = await new_client()
+    await _start_profile(client)
+    (guest_id,) = issued_guest_ids
+    article_ids = [
+        await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+        for _ in range(3)
+    ]
+    values = [
+        NewsRatingValue.INTERESTING,
+        NewsRatingValue.INTERESTING,
+        NewsRatingValue.NOT_INTERESTING,
+    ]
+
+    responses = await asyncio.gather(
+        *(
+            client.put(
+                _rating_path(article_id),
+                json={"value": value},
+                headers={"Origin": _ORIGIN},
+            )
+            for article_id, value in zip(article_ids, values, strict=True)
+        )
+    )
+
+    assert [response.status_code for response in responses] == [204, 204, 204]
+    ratings = await _read_ratings(session_factory)
+    assert set(ratings) == {(guest_id, article_id) for article_id in article_ids}
+    for article_id, value in zip(article_ids, values, strict=True):
+        assert ratings[(guest_id, article_id)].value == value
+    assert await _read_weights(session_factory, guest_id) == {NewsTopic.ENERGY: 1}
 
 
 @pytest.mark.parametrize(
