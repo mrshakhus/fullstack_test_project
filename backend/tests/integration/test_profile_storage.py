@@ -8,8 +8,8 @@ from sqlalchemy import delete, insert, null
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.profile.service import InterestCode
 from app.db.models import Profile
+from app.news_topics import NewsTopic
 
 
 @pytest_asyncio.fixture
@@ -38,7 +38,7 @@ async def test_two_guest_profiles_persist_independently(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     birth_date = date(2000, 6, 15)
-    interests = [InterestCode.SCIENCE, InterestCode.CULTURE]
+    interests = [NewsTopic.SPACE_AND_ASTRONOMY, NewsTopic.HISTORY_AND_ARCHAEOLOGY]
     first = Profile(birth_date=birth_date, interests=interests)
     second = Profile(birth_date=birth_date, interests=[])
     created_ids: tuple[UUID, ...] = ()
@@ -70,7 +70,7 @@ async def test_duplicate_profile_id_rolls_back_insert_and_preserves_existing_pro
 ) -> None:
     existing_id, pending_id = tracked_profile_ids
     birth_date = date(2000, 6, 15)
-    interests = [InterestCode.SCIENCE]
+    interests = [NewsTopic.SPACE_AND_ASTRONOMY]
     async with session_factory.begin() as writer:
         writer.add(Profile(id=existing_id, birth_date=birth_date, interests=interests))
 
@@ -80,7 +80,9 @@ async def test_duplicate_profile_id_rolls_back_insert_and_preserves_existing_pro
             await writer.flush()
             await writer.execute(
                 insert(Profile).values(
-                    id=existing_id, birth_date=date(2001, 6, 15), interests=[InterestCode.CULTURE]
+                    id=existing_id,
+                    birth_date=date(2001, 6, 15),
+                    interests=[NewsTopic.HISTORY_AND_ARCHAEOLOGY],
                 )
             )
 

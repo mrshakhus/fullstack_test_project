@@ -3,7 +3,7 @@ import type { ProfileRead, ProfileWrite } from '../../src/shared/api/generated/t
 import { emptyNews, newsCandidatesPath } from './news-fixtures';
 
 test('после ошибки сохранения черновик остаётся и его можно отправить повторно', async ({ page }) => {
-  const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['science'] };
+  const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['space_and_astronomy'] };
   const savedProfile: ProfileRead = { ...draft, age: 26, zodiac_sign: 'taurus' };
   const calls: string[] = [];
   const saveBodies: unknown[] = [];
@@ -37,23 +37,23 @@ test('после ошибки сохранения черновик остаёт
 
   await page.goto('/');
   const birthDate = page.getByLabel('Дата рождения');
-  const science = page.getByRole('checkbox', { name: 'Наука' });
+  const space = page.getByRole('checkbox', { name: 'Космос и астрономия' });
   const save = page.getByRole('button', { name: 'Сохранить профиль' });
   const summary = page.getByRole('region', { name: 'По дате рождения' });
 
   await expect(birthDate).toHaveValue('');
-  await expect(science).not.toBeChecked();
+  await expect(space).not.toBeChecked();
   await expect(summary).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Привычки' }).getByText('Пока нет привычек.', { exact: false })).toBeVisible();
 
   await birthDate.fill(draft.birth_date);
-  await science.check();
+  await space.check();
   await save.click();
 
   const profile = page.getByRole('region', { name: 'Гостевой профиль' });
   await expect(profile.getByRole('alert')).toContainText('Не удалось сохранить профиль');
   await expect(birthDate).toHaveValue(draft.birth_date);
-  await expect(science).toBeChecked();
+  await expect(space).toBeChecked();
 
   await save.click();
 

@@ -17,10 +17,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.api.guest_session import dependencies
 from app.api.guest_session import router as guest_session_router
 from app.api.profile import router as profile_router
-from app.api.profile.service import InterestCode, ZodiacSign
+from app.api.profile.service import ZodiacSign
 from app.config.base import ApiSettings, Settings
 from app.db.models import Profile
 from app.main import create_app
+from app.news_topics import NewsTopic
 
 _ORIGIN = "https://testserver"
 _COOKIE = "guest_session"
@@ -165,7 +166,7 @@ async def test_saves_and_reads_all_interest_codes(
     new_guest: OpenGuest, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     guest = await new_guest()
-    codes = list(InterestCode)
+    codes = list(NewsTopic)
     assert codes
     payload = {"birth_date": "2000-06-15", "interests": codes}
     expected = {**payload, "age": 26, "zodiac_sign": ZodiacSign.GEMINI}
@@ -191,8 +192,8 @@ async def test_two_guests_only_read_and_update_their_own_profiles(
     first = await new_guest()
     second = await new_guest()
     assert first.profile_id != second.profile_id
-    first_data = {"birth_date": "2000-06-15", "interests": [InterestCode.SCIENCE]}
-    second_data = {"birth_date": "2000-06-15", "interests": [InterestCode.SPORTS]}
+    first_data = {"birth_date": "2000-06-15", "interests": [NewsTopic.SPACE_AND_ASTRONOMY]}
+    second_data = {"birth_date": "2000-06-15", "interests": [NewsTopic.ENERGY]}
     assert (await first.client.put(_PROFILE_PATH, json=first_data)).status_code == 201
     assert (await second.client.get(_PROFILE_PATH)).status_code == 404
     assert (await second.client.put(_PROFILE_PATH, json=second_data)).status_code == 201
@@ -217,7 +218,7 @@ async def test_two_guests_only_read_and_update_their_own_profiles(
     profiles = await _read_profiles(session_factory)
     assert {key: value.interests for key, value in profiles.items()} == {
         first.profile_id: [],
-        second.profile_id: [InterestCode.SPORTS],
+        second.profile_id: [NewsTopic.ENERGY],
     }
 
 
@@ -225,7 +226,7 @@ async def test_concurrent_and_repeated_put_keep_one_profile(
     new_guest: OpenGuest, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     guest = await new_guest()
-    payload = {"birth_date": "2000-06-15", "interests": [InterestCode.SCIENCE]}
+    payload = {"birth_date": "2000-06-15", "interests": [NewsTopic.SPACE_AND_ASTRONOMY]}
     expected = {**payload, "age": 26, "zodiac_sign": ZodiacSign.GEMINI}
 
     responses = await asyncio.gather(
@@ -239,7 +240,7 @@ async def test_concurrent_and_repeated_put_keep_one_profile(
     assert repeated.json() == expected
     profiles = await _read_profiles(session_factory)
     assert set(profiles) == {guest.profile_id}
-    assert profiles[guest.profile_id].interests == [InterestCode.SCIENCE]
+    assert profiles[guest.profile_id].interests == [NewsTopic.SPACE_AND_ASTRONOMY]
 
 
 @pytest.mark.parametrize(
@@ -260,7 +261,13 @@ async def test_concurrent_and_repeated_put_keep_one_profile(
             id="unknown-interest",
         ),
         pytest.param(
-            {"interests": [InterestCode.SCIENCE, InterestCode.SPORTS, InterestCode.SCIENCE]},
+            {
+                "interests": [
+                    NewsTopic.SPACE_AND_ASTRONOMY,
+                    NewsTopic.ENERGY,
+                    NewsTopic.SPACE_AND_ASTRONOMY,
+                ]
+            },
             ["body", "interests"],
             "value_error",
             "Коды интересов не должны повторяться",
@@ -284,9 +291,9 @@ async def test_invalid_put_explains_rejection_and_preserves_saved_profile(
     message: str | None,
 ) -> None:
     guest = await new_guest()
-    saved = {"birth_date": "2000-06-15", "interests": [InterestCode.SCIENCE]}
+    saved = {"birth_date": "2000-06-15", "interests": [NewsTopic.SPACE_AND_ASTRONOMY]}
     assert (await guest.client.put(_PROFILE_PATH, json=saved)).status_code == 201
-    changed = {"birth_date": "2001-06-15", "interests": [InterestCode.SPORTS]}
+    changed = {"birth_date": "2001-06-15", "interests": [NewsTopic.ENERGY]}
 
     response = await guest.client.put(_PROFILE_PATH, json=changed | invalid_fields)
 
@@ -299,7 +306,7 @@ async def test_invalid_put_explains_rejection_and_preserves_saved_profile(
     profiles = await _read_profiles(session_factory)
     assert set(profiles) == {guest.profile_id}
     assert profiles[guest.profile_id].birth_date == date(2000, 6, 15)
-    assert profiles[guest.profile_id].interests == [InterestCode.SCIENCE]
+    assert profiles[guest.profile_id].interests == [NewsTopic.SPACE_AND_ASTRONOMY]
 
 
 async def test_tampered_cookie_cannot_read_or_change_saved_profile(
@@ -307,7 +314,7 @@ async def test_tampered_cookie_cannot_read_or_change_saved_profile(
 ) -> None:
     guest = await new_guest()
     other = await new_client()
-    payload = {"birth_date": "2000-06-15", "interests": [InterestCode.SCIENCE]}
+    payload = {"birth_date": "2000-06-15", "interests": [NewsTopic.SPACE_AND_ASTRONOMY]}
     assert (await guest.client.put(_PROFILE_PATH, json=payload)).status_code == 201
     token = guest.client.cookies.get(_COOKIE)
     assert token is not None
@@ -320,7 +327,7 @@ async def test_tampered_cookie_cannot_read_or_change_saved_profile(
     assert denied_read.json() == denied_write.json() == {"detail": "Требуется гостевая сессия"}
     profiles = await _read_profiles(session_factory)
     assert set(profiles) == {guest.profile_id}
-    assert profiles[guest.profile_id].interests == [InterestCode.SCIENCE]
+    assert profiles[guest.profile_id].interests == [NewsTopic.SPACE_AND_ASTRONOMY]
 
 
 async def test_expired_cookie_cannot_read_saved_profile(
@@ -330,7 +337,7 @@ async def test_expired_cookie_cannot_read_saved_profile(
     monkeypatch.setattr(guest_session_router, "time", lambda: float(issued_at))
     monkeypatch.setattr(dependencies, "time", lambda: float(issued_at))
     guest = await new_guest()
-    payload = {"birth_date": "2000-06-15", "interests": [InterestCode.SCIENCE]}
+    payload = {"birth_date": "2000-06-15", "interests": [NewsTopic.SPACE_AND_ASTRONOMY]}
     assert (await guest.client.put(_PROFILE_PATH, json=payload)).status_code == 201
 
     monkeypatch.setattr(dependencies, "time", lambda: float(issued_at + _SESSION_LIFETIME))
@@ -352,7 +359,7 @@ async def test_cross_origin_write_is_rejected_without_changing_profile(
     new_guest: OpenGuest, session_factory: async_sessionmaker[AsyncSession], method: str, path: str
 ) -> None:
     guest = await new_guest()
-    payload = {"birth_date": "2000-06-15", "interests": [InterestCode.SCIENCE]}
+    payload = {"birth_date": "2000-06-15", "interests": [NewsTopic.SPACE_AND_ASTRONOMY]}
     assert (await guest.client.put(_PROFILE_PATH, json=payload)).status_code == 201
     external = {"Origin": "https://other.example"}
     body = {**payload, "interests": []} if method == "PUT" else None
@@ -365,4 +372,4 @@ async def test_cross_origin_write_is_rejected_without_changing_profile(
     assert "set-cookie" not in response.headers
     profiles = await _read_profiles(session_factory)
     assert set(profiles) == {guest.profile_id}
-    assert profiles[guest.profile_id].interests == [InterestCode.SCIENCE]
+    assert profiles[guest.profile_id].interests == [NewsTopic.SPACE_AND_ASTRONOMY]

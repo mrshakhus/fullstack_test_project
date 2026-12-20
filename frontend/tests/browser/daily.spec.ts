@@ -3,7 +3,7 @@ import type { ProfileRead } from '../../src/shared/api/generated/types.gen';
 import { emptyNews, newsCandidatesPath } from './news-fixtures';
 
 const taurusProfile: ProfileRead = {
-  birth_date: '2000-05-01', interests: ['science'], zodiac_sign: 'taurus', age: 25,
+  birth_date: '2000-05-01', interests: ['physics_and_chemistry'], zodiac_sign: 'taurus', age: 25,
 };
 const ariesProfile: ProfileRead = {
   ...taurusProfile, birth_date: '2000-04-01', zodiac_sign: 'aries',

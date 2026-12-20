@@ -154,17 +154,20 @@ loopback-порт (5032 по образцу). Он создаёт Compose-про
    - `GET /api/profile` возвращает `birth_date`, `interests`, `age` и `zodiac_sign` или `404`, если
      профиль не сохранён. Возраст считается на текущую дату UTC.
    - `PUT /api/profile` принимает `birth_date` и `interests`, создаёт профиль (`201`) или полностью
-     обновляет (`200`). Будущая дата, неизвестные или повторяющиеся коды и лишние поля дают `422`.
-      Допустимые коды заданы в [`InterestCode`](../../backend/app/api/profile/service.py):
-      `technology`, `science`, `culture`, `business`, `sports`, `health`, `world`.
-      В JSON и PostgreSQL коды остаются строками.
+     обновляет (`200`). Будущая дата, неизвестные или повторяющиеся темы и лишние поля дают `422`.
+     Допустимые темы заданы в [`NewsTopic`](../../backend/app/news_topics.py):
+     `space_and_astronomy`, `engineering_and_technology`, `earth_and_environment`,
+     `physics_and_chemistry`, `biology_and_evolution`, `energy`,
+     `health_medicine_and_nutrition`, `psychology_and_behavior`, `history_and_archaeology`,
+     `education`, `business_and_industry`, `ai_and_computing`.
+     В JSON и PostgreSQL коды остаются строками; `ProfileRead` возвращает их как `NewsTopic`.
      Пустой список допустим.
    - Обе операции профиля возвращают `401` без действующей cookie. Если браузер прислал `Origin`,
      `POST` и `PUT` отвергают запрос с другого origin (`403`).
     - Middleware добавляет `Cache-Control: no-store` к ответам `/api/guest-session`,
       `/api/profile` и маршрутам привычек, включая ошибки запроса (`4xx`). `/openapi.json` не затронут.
 4. **Проверка.** [HTTP-тесты](../../backend/tests/integration/test_profile_api.py) проверяют
-   `Set-Cookie`, изоляцию двух гостей, сохранение всех кодов интересов и чтение из API и БД,
+   `Set-Cookie`, изоляцию двух гостей, сохранение всех тем интересов и чтение из API и БД,
    повторный и конкурентный `PUT`, отказ для подменённой или просроченной cookie и чужого `Origin`.
    Для каждого невалидного `PUT` проверяются поле и причина `422`, а данные сверяются из отдельной
    сессии БД. Возраст проверяется на фиксированную дату. Полный прогон и аудит очистки — по разделу

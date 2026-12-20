@@ -1,25 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { InterestCode, ProfileRead, ZodiacSign } from '../../shared/api/generated/types.gen';
+import type { NewsTopic, ProfileRead, ZodiacSign } from '../../shared/api/generated/types.gen';
 import { loadGuestProfile, ProfileApiError, saveGuestProfile } from '../../shared/api/profile';
+import { isNewsTopic, newsTopicCodes, newsTopicLabels } from '../../shared/lib/news-topics';
 import { zodiacLabels } from '../../shared/lib/zodiac';
 import './profile.css';
-
-const interestLabels = {
-  technology: 'Технологии',
-  science: 'Наука',
-  culture: 'Культура',
-  business: 'Бизнес',
-  sports: 'Спорт',
-  health: 'Здоровье',
-  world: 'Мир',
-} satisfies Record<InterestCode, string>;
-
-function isInterest(code: string): code is InterestCode {
-  return Object.hasOwn(interestLabels, code);
-}
-
-const interestCodes = Object.keys(interestLabels).filter(isInterest);
 
 type LoadState =
   | { kind: 'loading' }
@@ -32,7 +17,7 @@ type SaveState =
 
 export type SavedProfileState =
   | { kind: 'loading' | 'missing' | 'unavailable' }
-  | { kind: 'ready'; interests: readonly InterestCode[]; zodiacSign: ZodiacSign };
+  | { kind: 'ready'; interests: readonly NewsTopic[]; zodiacSign: ZodiacSign };
 
 type ProfileTileProps = {
   onSavedProfileChange: (state: SavedProfileState) => void;
@@ -40,7 +25,7 @@ type ProfileTileProps = {
 
 function toSavedProfileState(profile: ProfileRead | null): SavedProfileState {
   return profile === null ? { kind: 'missing' } : {
-    kind: 'ready', interests: profile.interests.filter(isInterest), zodiacSign: profile.zodiac_sign,
+    kind: 'ready', interests: profile.interests.filter(isNewsTopic), zodiacSign: profile.zodiac_sign,
   };
 }
 
@@ -58,7 +43,7 @@ function saveErrorMessage(error: unknown): string {
 
 function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps & { initialProfile: ProfileRead | null }) {
   const [birthDate, setBirthDate] = useState(initialProfile?.birth_date ?? '');
-  const [interests, setInterests] = useState(() => initialProfile?.interests.filter(isInterest) ?? []);
+  const [interests, setInterests] = useState(() => initialProfile?.interests.filter(isNewsTopic) ?? []);
   const [savedProfile, setSavedProfile] = useState(initialProfile);
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
   const isSaving = saveState.kind === 'saving';
@@ -105,7 +90,7 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
             <legend className="profile-label">Интересы</legend>
             <p className="profile-note" id="interests-hint">Выберите подходящие темы или оставьте список пустым.</p>
             <div className="profile-choices">
-              {interestCodes.map((code) => (
+              {newsTopicCodes.map((code) => (
                 <label key={code} className="profile-choice">
                   <input
                     type="checkbox"
@@ -118,7 +103,7 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
                       setSaveState({ kind: 'idle' });
                     }}
                   />
-                  {interestLabels[code]}
+                  {newsTopicLabels[code]}
                 </label>
               ))}
             </div>

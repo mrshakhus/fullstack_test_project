@@ -3,9 +3,9 @@ import type {
   NewsFeed,
   NewsItem,
   NewsRead,
-  NewsTopic,
   RssCategory,
 } from './generated/types.gen';
+import { isNewsTopic } from '../lib/news-topics';
 import { apiRequest } from './request';
 
 const path: ListNewsApiNewsGetData['url'] = '/api/news';
@@ -28,15 +28,6 @@ function isText(value: unknown): value is string {
 function isRssCategory(value: unknown): value is RssCategory {
   return value === 'science' || value === 'health' || value === 'technology'
     || value === 'environment' || value === 'society';
-}
-
-function isNewsTopic(value: unknown): value is NewsTopic {
-  return value === 'space_and_astronomy' || value === 'engineering_and_technology'
-    || value === 'earth_and_environment' || value === 'physics_and_chemistry'
-    || value === 'biology_and_evolution' || value === 'energy'
-    || value === 'health_medicine_and_nutrition' || value === 'psychology_and_behavior'
-    || value === 'history_and_archaeology' || value === 'education'
-    || value === 'business_and_industry' || value === 'ai_and_computing';
 }
 
 function isPublishedAt(value: unknown): value is string {

@@ -16,7 +16,7 @@ const second: NewsItem = {
   source: 'NASA',
   published_at: '2026-03-01T22:00:00Z',
   rss_categories: ['technology'],
-  topics: null,
+  topics: ['space_and_astronomy'],
 };
 const layoutItems: NewsItem[] = [first, second, {
   title: 'What a new study found about urban trees',
@@ -221,7 +221,7 @@ test('новости меняют порядок только по сохран�
     rss_categories: [index % 2 === 0 ? 'science' : 'health'],
     topics: null,
   }));
-  const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['technology'] };
+  const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['space_and_astronomy'] };
   const savedProfile: ProfileRead = { ...draft, age: 25, zodiac_sign: 'taurus' };
   const saveResponse = pauseResponse();
   const profileAfterReload = pauseResponse();
@@ -256,15 +256,15 @@ test('новости меняют порядок только по сохран�
   const tile = page.getByRole('region', { name: 'Новости' });
   const links = tile.getByRole('list', { name: 'Статьи' }).getByRole('link');
   const profile = page.getByRole('region', { name: 'Гостевой профиль' });
-  const technology = profile.getByRole('checkbox', { name: 'Технологии' });
+  const space = profile.getByRole('checkbox', { name: 'Космос и астрономия' });
   const save = profile.getByRole('button', { name: 'Сохранить профиль' });
   const freshTitles = scienceDailyItems.slice(0, 20).map((item) => item.title);
   const rankedTitles = [second.title, ...freshTitles.slice(0, 19)];
-  const explanation = tile.getByText('По вашим интересам: Технологии', { exact: true });
+  const explanation = tile.getByText('По вашим интересам: Космос и астрономия', { exact: true });
 
   await expect(links).toHaveText(freshTitles);
   await profile.getByLabel('Дата рождения').fill(draft.birth_date);
-  await technology.check();
+  await space.check();
   await expect(links).toHaveText(freshTitles);
   await expect(explanation).toHaveCount(0);
 
@@ -277,10 +277,10 @@ test('новости меняют порядок только по сохран�
   await expect(explanation).toBeVisible();
   expect(requests).toEqual([newsCandidatesPath]);
 
-  await technology.uncheck();
+  await space.uncheck();
   await save.click();
   await expect(profile.getByRole('alert')).toContainText('Не удалось сохранить профиль');
-  await expect(technology).not.toBeChecked();
+  await expect(space).not.toBeChecked();
   await expect(links).toHaveText(rankedTitles);
   await expect(explanation).toBeVisible();
   expect(saveBodies).toEqual([draft, { ...draft, interests: [] }]);
@@ -292,21 +292,30 @@ test('новости меняют порядок только по сохран�
   await expect(links).toHaveText(freshTitles);
   await expect(explanation).toHaveCount(0);
   profileAfterReload.release();
-  await expect(technology).toBeChecked();
+  await expect(space).toBeChecked();
   await expect(links).toHaveText(rankedTitles);
   await expect(explanation).toBeVisible();
   expect(requests).toEqual([newsCandidatesPath, newsCandidatesPath]);
   expect(profileLoads).toBe(2);
 });
 
-test('каждая совпавшая рубрика учитывается один раз, остальные рубрики остаются видимыми', async ({ page }) => {
+test('каждая совпавшая тема учитывается один раз, остальные темы остаются видимыми', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   const repeatedTopic: NewsItem = {
-    ...layoutItems[2], published_at: '2026-03-03T00:00:00Z', rss_categories: ['science', 'science'],
+    ...layoutItems[2],
+    published_at: '2026-03-03T00:00:00Z',
+    topics: ['physics_and_chemistry', 'physics_and_chemistry'],
   };
-  const multiTopic: NewsItem = { ...first, rss_categories: ['science', 'health', 'technology'] };
+  const multiTopic: NewsItem = {
+    ...first,
+    rss_categories: ['science', 'health', 'technology'],
+    topics: ['physics_and_chemistry', 'health_medicine_and_nutrition', 'engineering_and_technology'],
+  };
   const profile: ProfileRead = {
-    birth_date: '2000-05-01', interests: ['science', 'health', 'culture'], age: 25, zodiac_sign: 'taurus',
+    birth_date: '2000-05-01',
+    interests: ['physics_and_chemistry', 'health_medicine_and_nutrition', 'education'],
+    age: 25,
+    zodiac_sign: 'taurus',
   };
   await stubApi(page, (route) => route.fulfill({ json: {
     ...emptyNews, items: [repeatedTopic, multiTopic, second, layoutItems[3]],
@@ -316,9 +325,15 @@ test('каждая совпавшая рубрика учитывается од
   const stories = page.getByRole('list', { name: 'Статьи' });
   await expect(stories.getByRole('link')).toHaveText([multiTopic.title, repeatedTopic.title, layoutItems[3].title, second.title]);
   const firstCard = stories.getByRole('listitem').first();
-  await expect(firstCard.getByText('По вашим интересам: Наука, Здоровье', { exact: true })).toBeVisible();
+  await expect(firstCard.getByText(
+    'По вашим интересам: Физика и химия, Здоровье, медицина и питание',
+    { exact: true },
+  )).toBeVisible();
   await expect(firstCard.getByText('Технологии', { exact: true })).toBeVisible();
-  await expect(stories.getByRole('listitem').nth(1).getByText('По вашим интересам: Наука', { exact: true })).toBeVisible();
+  await expect(stories.getByRole('listitem').nth(1).getByText(
+    'По вашим интересам: Физика и химия',
+    { exact: true },
+  )).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 

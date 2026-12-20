@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { InterestCode, NewsFeed, RssCategory } from '../../shared/api/generated/types.gen';
+import type { NewsFeed, NewsTopic, RssCategory } from '../../shared/api/generated/types.gen';
 import { getNews, type NewsResult } from '../../shared/api/news';
+import { newsTopicLabels } from '../../shared/lib/news-topics';
 import { rankNews } from './rankNews';
 import './news.css';
 
-const topicLabels: Record<RssCategory, string> = {
+const rssCategoryLabels: Record<RssCategory, string> = {
   science: 'Наука',
   health: 'Здоровье',
   technology: 'Технологии',
@@ -23,7 +24,7 @@ function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
     return (
       <div className="news-warning">
         <p>
-          Лента {feed.source} — {topicLabels[feed.rss_category]} недоступна: новости из неё могут быть устаревшими.
+          Лента {feed.source} — {rssCategoryLabels[feed.rss_category]} недоступна: новости из неё могут быть устаревшими.
         </p>
       </div>
     );
@@ -32,13 +33,13 @@ function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
     <div className="news-warning">
       <p>Недоступные ленты — новости по ним могут быть устаревшими:</p>
       <ul>
-        {feeds.map((feed) => <li key={feed.id}>{feed.source} — {topicLabels[feed.rss_category]}</li>)}
+        {feeds.map((feed) => <li key={feed.id}>{feed.source} — {rssCategoryLabels[feed.rss_category]}</li>)}
       </ul>
     </div>
   );
 }
 
-export function NewsTile({ savedInterests }: { savedInterests: readonly InterestCode[] }) {
+export function NewsTile({ savedInterests }: { savedInterests: readonly NewsTopic[] }) {
   const [state, setState] = useState<NewsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -94,14 +95,14 @@ export function NewsTile({ savedInterests }: { savedInterests: readonly Interest
             <li className="news-card" key={item.url}>
               {item.rss_categories.length > 0 && (
                 <p className="news-topics">
-                  {[...new Set(item.rss_categories)].map((topic) => <span key={topic}>{topicLabels[topic]}</span>)}
+                  {[...new Set(item.rss_categories)].map((topic) => <span key={topic}>{rssCategoryLabels[topic]}</span>)}
                 </p>
               )}
               <h3 className="news-title">
                 <a className="news-headline" href={item.url} lang="en">{item.title}</a>
               </h3>
               {matchedTopics.length > 0 && (
-                <p className="news-reason">По вашим интересам: {matchedTopics.map((topic) => topicLabels[topic]).join(', ')}</p>
+                <p className="news-reason">По вашим интересам: {matchedTopics.map((topic) => newsTopicLabels[topic]).join(', ')}</p>
               )}
               <p className="news-meta">
                 <span>{item.source}</span>

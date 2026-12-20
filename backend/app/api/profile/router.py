@@ -9,6 +9,7 @@ from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
 from app.api.profile.schemas import ProfileRead, ProfileWrite
 from app.api.profile.service import ProfileService, calculate_birth_details
 from app.db.session import get_async_session
+from app.news_topics import NewsTopic
 
 router = APIRouter(
     prefix="/profile",
@@ -28,7 +29,7 @@ async def get_profile(
     details = calculate_birth_details(profile.birth_date, as_of=datetime.now(UTC).date())
     return ProfileRead(
         birth_date=profile.birth_date,
-        interests=profile.interests,
+        interests=[NewsTopic(code) for code in profile.interests],
         age=details.age,
         zodiac_sign=details.zodiac_sign,
     )

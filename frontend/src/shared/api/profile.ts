@@ -4,6 +4,7 @@ import type {
   ProfileWrite,
   ZodiacSign,
 } from './generated/types.gen';
+import { isNewsTopic } from '../lib/news-topics';
 import { apiRequest } from './request';
 
 const profilePath: GetProfileApiProfileGetData['url'] = '/api/profile';
@@ -23,7 +24,7 @@ function isProfile(value: unknown): value is ProfileRead {
     && 'birth_date' in value && typeof value.birth_date === 'string'
     && /^\d{4}-\d{2}-\d{2}$/.test(value.birth_date)
     && 'interests' in value && Array.isArray(value.interests)
-    && value.interests.every((code: unknown) => typeof code === 'string')
+    && value.interests.every((code: unknown) => typeof code === 'string' && isNewsTopic(code))
     && 'age' in value && typeof value.age === 'number' && Number.isInteger(value.age) && value.age >= 0
     && 'zodiac_sign' in value && zodiacSigns.some((sign) => sign === value.zodiac_sign);
 }

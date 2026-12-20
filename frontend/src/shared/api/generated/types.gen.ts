@@ -92,13 +92,6 @@ export type HabitRead = {
 };
 
 /**
- * InterestCode
- *
- * Коды интересов пользователя.
- */
-export type InterestCode = 'technology' | 'science' | 'culture' | 'business' | 'sports' | 'health' | 'world';
-
-/**
  * NewsFeed
  */
 export type NewsFeed = {
@@ -181,7 +174,7 @@ export type ProfileRead = {
     /**
      * Interests
      */
-    interests: Array<string>;
+    interests: Array<NewsTopic>;
     /**
      * Age
      */
@@ -200,7 +193,7 @@ export type ProfileWrite = {
     /**
      * Interests
      */
-    interests: Array<InterestCode>;
+    interests: Array<NewsTopic>;
 };
 
 /**

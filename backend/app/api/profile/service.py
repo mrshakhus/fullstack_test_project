@@ -9,18 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Profile
 from app.db.transactions import transactional
-
-
-class InterestCode(StrEnum):
-    """Коды интересов пользователя."""
-
-    TECHNOLOGY = auto()
-    SCIENCE = auto()
-    CULTURE = auto()
-    BUSINESS = auto()
-    SPORTS = auto()
-    HEALTH = auto()
-    WORLD = auto()
+from app.news_topics import NewsTopic
 
 
 class ZodiacSign(StrEnum):
@@ -100,7 +89,7 @@ class ProfileService:
 
     @transactional
     async def save_profile(
-        self, guest_id: UUID, birth_date: date, interests: list[InterestCode], *, commit: bool
+        self, guest_id: UUID, birth_date: date, interests: list[NewsTopic], *, commit: bool
     ) -> bool:
         """Сохраняет профиль под UUID гостя; возвращает True только при создании строки."""
         # Уникальный ключ разрешает конкуренцию без окна между SELECT и INSERT.
