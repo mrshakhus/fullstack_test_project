@@ -76,7 +76,8 @@ Uvicorn идут в тот же поток. Записи в файл нет. У�
   чтобы Alembic видел их в metadata. Для новой схемы добавьте revision по
   [правилам БД](../../.agents/rules/backend/database.md).
 - На новой БД `upgrade head` создаёт служебную таблицу `alembic_version` и прикладные таблицы
-  `profiles`, `habits`, `habit_completions`, `news_articles`. Миграции не предназначены для обновления чужой схемы.
+  `profiles`, `habits`, `habit_completions`, `news_articles`, `news_article_feeds`,
+  `news_feed_statuses`, `news_ratings`, `news_topic_weights`. Миграции не предназначены для обновления чужой схемы.
 - В Compose `api` и `migrator` монтируют `app/` только для чтения. `upgrade head` читает
   готовые ревизии и меняет БД; новые файлы ревизий создаются из WSL, не в этих контейнерах.
 - Compose использует отдельный именованный том. Запуск приложения через Compose включает
@@ -259,6 +260,17 @@ UUID с FK на `news_articles.id` и `ON DELETE CASCADE`, `feed_id` — стр�
 последний результат опроса ленты: `feed_id` — первичный ключ, `status` (`TEXT`) ограничен CHECK
 значениями `ok` и `unavailable`, `checked_at` — обязательный `TIMESTAMPTZ`. Сборщик заполняет
 обе таблицы одной транзакцией после опроса RSS; API читает связи и статусы при выдаче.
+
+[Модели `NewsRating` и `NewsTopicWeight`](../../backend/app/db/models/news_article.py)
+описывают таблицы для будущих отметок и адаптации новостей; текущие API и ранжирование их пока
+не используют. `news_ratings` хранит одну отметку профиля на статью: `profile_id` — UUID с FK на
+`profiles.id` и `ON DELETE CASCADE`, `article_id` — UUID с FK на `news_articles.id` и
+`ON DELETE CASCADE`, `value` (`TEXT`) ограничен CHECK значениями `interesting` и
+`not_interesting`, `updated_at` — обязательный `TIMESTAMPTZ` с `server_default=now()`.
+Первичный ключ — `(profile_id, article_id)`. `news_topic_weights` хранит ненулевые веса тем:
+`profile_id` — UUID с FK на `profiles.id` и `ON DELETE CASCADE`, `topic` (`TEXT`) — код темы
+`NewsTopic`, проверяемый приложением, `weight` (`INTEGER`) ограничен CHECK диапазоном от -2 до 2;
+первичный ключ — `(profile_id, topic)`. Отметки и веса удаляются каскадом вместе с профилем.
 
 Чтобы добавить RSS 2.0, проверьте условия показа заголовков, добавьте запись в
 [`FEEDS`](../../backend/app/api/news/feeds.py) с уникальным `id`, источником, HTTPS-адресом,

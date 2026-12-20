@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Text, Uuid, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Text, Uuid, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -74,3 +74,62 @@ class NewsFeedStatus(Base):
 
     # Момент завершения последнего опроса ленты.
     checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class NewsRating(Base):
+    """Хранит отметку профиля об отношении к статье."""
+
+    __tablename__ = "news_ratings"
+    __table_args__ = (
+        CheckConstraint(
+            "value IN ('interesting', 'not_interesting')",
+            name="ck_news_ratings_value",
+        ),
+    )
+
+    # Отметка принадлежит профилю и удаляется вместе с ним.
+    profile_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("profiles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    # Оценённая статья; отметка удаляется вместе со статьёй.
+    article_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("news_articles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    # Отметка пользователя: interesting или not_interesting.
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+
+    # Момент последнего изменения отметки; при создании задаёт PostgreSQL.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class NewsTopicWeight(Base):
+    """Хранит ненулевой вес темы в адаптации новостей профиля."""
+
+    __tablename__ = "news_topic_weights"
+    __table_args__ = (
+        CheckConstraint(
+            "weight BETWEEN -2 AND 2",
+            name="ck_news_topic_weights_weight",
+        ),
+    )
+
+    # Вес принадлежит профилю и удаляется вместе с ним.
+    profile_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("profiles.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    # Код темы NewsTopic; допустимые значения проверяет приложение.
+    topic: Mapped[str] = mapped_column(Text, primary_key=True)
+
+    # Вклад темы в балл статьи в пределах от -2 до 2; нулевые веса не хранятся.
+    weight: Mapped[int] = mapped_column(Integer, nullable=False)
