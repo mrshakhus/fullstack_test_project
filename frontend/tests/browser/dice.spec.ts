@@ -10,7 +10,7 @@ test.use({ timezoneId: 'Europe/Moscow' });
 async function openDashboard(page: Page, sessionStatus = 204) {
   const calls: string[] = [];
   await page.clock.setFixedTime(new Date('2026-03-01T10:00:00Z'));
-  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+  await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
     const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;

@@ -58,7 +58,7 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
   profile?: (route: Route) => Promise<void>;
 } = {}) {
   const newsRequests: string[] = [];
-  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+  await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
     switch (`${request.method()} ${pathname}`) {

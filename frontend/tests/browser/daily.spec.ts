@@ -12,7 +12,7 @@ const newsCall = `GET ${newsCandidatesPath}`;
 
 async function stubApi(page: Page, profile: (route: Route) => Promise<void>, sessionStatus = 204) {
   const calls: string[] = [];
-  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+  await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
     const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;

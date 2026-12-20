@@ -27,7 +27,7 @@ for (const width of [320, 1280]) {
     const mutations: string[] = [];
     const completedDates = new Set([today]);
 
-    await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+    await page.route('/api/**', async (route) => {
       const request = route.request();
       const { pathname, search, searchParams } = new URL(request.url());
       const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;
@@ -175,7 +175,7 @@ test('создание требует валидного имени и ручн�
   const posted: unknown[] = [];
   let historyRequests = 0;
   let todayCompleted = false;
-  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+  await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
     const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;

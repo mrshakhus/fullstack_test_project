@@ -9,7 +9,7 @@ test('после ошибки сохранения черновик остаёт
   const saveBodies: unknown[] = [];
   const newsCall = `GET ${newsCandidatesPath}`;
 
-  await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
+  await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
     const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;
