@@ -1,24 +1,16 @@
-from collections.abc import AsyncIterator
 from typing import Annotated
 
-import httpx
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.news.rss import create_rss_client
-from app.api.news.schemas import FeedStatus, NewsRead, NewsView
-from app.api.news.service import load_news
+from app.api.news.schemas import NewsRead, NewsView
+from app.api.news.service import NewsService
+from app.db.session import get_async_session
 
 router = APIRouter(prefix="/news", tags=["news"])
 
 
-async def _news_client() -> AsyncIterator[httpx.AsyncClient]:
-    async with create_rss_client() as client:
-        yield client
-
-
-@router.get(
-    "", responses={503: {"model": NewsRead, "description": "Ни одна новостная лента недоступна"}}
-)
+@router.get("")
 async def list_news(
     response: Response,
     view: Annotated[
@@ -27,10 +19,8 @@ async def list_news(
             description="Режим выдачи: recent — до 20 всего, candidates — до 20 из каждой ленты."
         ),
     ] = NewsView.RECENT,
-    client: httpx.AsyncClient = Depends(_news_client),
+    session: AsyncSession = Depends(get_async_session),
 ) -> NewsRead:
-    news = await load_news(client, view=view)
+    news = await NewsService(session).load_news(view=view)
     response.headers["Cache-Control"] = "no-store"
-    if not any(feed.status is FeedStatus.OK for feed in news.feeds):
-        response.status_code = 503
     return news

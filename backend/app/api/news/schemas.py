@@ -3,6 +3,7 @@ from enum import StrEnum, auto
 from pydantic import AwareDatetime, BaseModel
 
 from app.api.news.feeds import RssCategory
+from app.news_topics import NewsTopic
 
 
 class NewsView(StrEnum):
@@ -21,6 +22,7 @@ class NewsItem(BaseModel):
     source: str
     published_at: AwareDatetime
     rss_categories: list[RssCategory]
+    topics: list[NewsTopic] | None
 
 
 class NewsFeed(BaseModel):

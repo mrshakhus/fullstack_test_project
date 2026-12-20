@@ -1,71 +1,134 @@
-import asyncio
-from itertools import chain
+from uuid import UUID
 
-import httpx
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.news.feeds import FEEDS
-from app.api.news.rss import load_feed
+from app.api.news.feeds import FEEDS, RssCategory
 from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRead, NewsView
+from app.db.models import NewsArticle, NewsArticleFeed, NewsFeedStatus
+from app.news_topics import NewsTopic
 
 _MAX_NEWS_ITEMS = 20
 _MAX_CANDIDATES_PER_FEED = 20
+_FEED_IDS = tuple(feed.id for feed in FEEDS)
 
 
-async def load_news(client: httpx.AsyncClient, *, view: NewsView = NewsView.RECENT) -> NewsRead:
-    """Загружает ленты без хранения и ограничивает выдачу по выбранному режиму.
+class NewsService:
+    """Читает сохранённые статьи, связи лент и статусы для выдачи API."""
 
-    В режиме кандидатов отбор идёт отдельно по каждой ленте, а рубрики выбранных статей
-    собираются из всех доступных лент.
-    """
-    results = await asyncio.gather(*(load_feed(client, feed) for feed in FEEDS))
-    available_items = [
-        [
-            NewsItem(
-                title=entry.title,
-                url=entry.url,
-                source=entry.source,
-                published_at=entry.published_at,
-                rss_categories=[feed.rss_category],
-            )
-            for entry in entries
-        ]
-        for feed, entries in zip(FEEDS, results, strict=True)
-        if entries is not None
-    ]
-    by_url: dict[str, NewsItem] = {}
-    for item in chain.from_iterable(available_items):
-        previous = by_url.get(item.url)
-        if previous is None:
-            by_url[item.url] = item
-            continue
-        rss_categories = list(dict.fromkeys([*previous.rss_categories, *item.rss_categories]))
-        newest = item if item.published_at > previous.published_at else previous
-        by_url[item.url] = newest.model_copy(update={"rss_categories": rss_categories})
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
 
-    items = sorted(by_url.values(), key=lambda item: item.published_at, reverse=True)
-    if view is NewsView.CANDIDATES:
-        candidate_urls = _select_candidate_urls(available_items)
-        items = [item for item in items if item.url in candidate_urls]
-    else:
-        items = items[:_MAX_NEWS_ITEMS]
-    return NewsRead(
-        items=items,
-        feeds=[
+    async def load_news(self, *, view: NewsView = NewsView.RECENT) -> NewsRead:
+        """Возвращает статьи из БД по режиму и статусы всех лент реестра.
+
+        Статус ленты информационный: статьи недоступных лент остаются в выдаче,
+        а отсутствие строки статуса считается `unavailable`.
+        """
+        feeds = await self._load_feeds()
+        if view is NewsView.CANDIDATES:
+            articles = await self._load_candidate_articles()
+        else:
+            articles = await self._load_recent_articles()
+        categories = await self._load_categories([article.id for article in articles])
+        return NewsRead(
+            items=[self._to_item(article, categories.get(article.id, [])) for article in articles],
+            feeds=feeds,
+        )
+
+    async def _load_feeds(self) -> list[NewsFeed]:
+        rows = await self.session.scalars(
+            select(NewsFeedStatus).where(NewsFeedStatus.feed_id.in_(_FEED_IDS))
+        )
+        statuses = {row.feed_id: FeedStatus(row.status) for row in rows}
+        return [
             NewsFeed(
                 id=feed.id,
                 source=feed.source,
                 rss_category=feed.rss_category,
-                status=FeedStatus.OK if result is not None else FeedStatus.UNAVAILABLE,
+                status=statuses.get(feed.id, FeedStatus.UNAVAILABLE),
             )
-            for feed, result in zip(FEEDS, results, strict=True)
-        ],
-    )
+            for feed in FEEDS
+        ]
 
+    async def _load_recent_articles(self) -> list[NewsArticle]:
+        linked = (
+            select(NewsArticleFeed.article_id)
+            .where(
+                NewsArticleFeed.article_id == NewsArticle.id,
+                NewsArticleFeed.feed_id.in_(_FEED_IDS),
+            )
+            .exists()
+        )
+        statement = (
+            select(NewsArticle)
+            .where(linked)
+            .order_by(NewsArticle.published_at.desc(), NewsArticle.url)
+            .limit(_MAX_NEWS_ITEMS)
+        )
+        return list(await self.session.scalars(statement))
 
-def _select_candidate_urls(feeds: list[list[NewsItem]]) -> set[str]:
-    urls: set[str] = set()
-    for items in feeds:
-        newest_first = sorted(items, key=lambda item: item.published_at, reverse=True)
-        unique_urls = list(dict.fromkeys(item.url for item in newest_first))
-        urls.update(unique_urls[:_MAX_CANDIDATES_PER_FEED])
-    return urls
+    async def _load_candidate_articles(self) -> list[NewsArticle]:
+        ranked_links = (
+            select(
+                NewsArticleFeed.article_id.label("article_id"),
+                func.row_number()
+                .over(
+                    partition_by=NewsArticleFeed.feed_id,
+                    order_by=(NewsArticle.published_at.desc(), NewsArticle.url),
+                )
+                .label("position"),
+            )
+            .select_from(NewsArticleFeed)
+            .join(NewsArticle, NewsArticle.id == NewsArticleFeed.article_id)
+            .where(NewsArticleFeed.feed_id.in_(_FEED_IDS))
+            .subquery()
+        )
+        candidate_ids = (
+            select(ranked_links.c.article_id)
+            .where(ranked_links.c.position <= _MAX_CANDIDATES_PER_FEED)
+            .distinct()
+        )
+        statement = (
+            select(NewsArticle)
+            .where(NewsArticle.id.in_(candidate_ids))
+            .order_by(NewsArticle.published_at.desc(), NewsArticle.url)
+        )
+        return list(await self.session.scalars(statement))
+
+    async def _load_categories(self, article_ids: list[UUID]) -> dict[UUID, list[RssCategory]]:
+        if not article_ids:
+            return {}
+        rows = (
+            await self.session.execute(
+                select(NewsArticleFeed.article_id, NewsArticleFeed.feed_id).where(
+                    NewsArticleFeed.article_id.in_(article_ids),
+                    NewsArticleFeed.feed_id.in_(_FEED_IDS),
+                )
+            )
+        ).all()
+        feed_ids_by_article: dict[UUID, set[str]] = {}
+        for article_id, feed_id in rows:
+            feed_ids_by_article.setdefault(article_id, set()).add(feed_id)
+        return {
+            article_id: list(
+                dict.fromkeys(feed.rss_category for feed in FEEDS if feed.id in feed_ids)
+            )
+            for article_id, feed_ids in feed_ids_by_article.items()
+        }
+
+    @staticmethod
+    def _to_item(article: NewsArticle, rss_categories: list[RssCategory]) -> NewsItem:
+        topics = (
+            None
+            if article.news_topics is None
+            else [NewsTopic(topic) for topic in article.news_topics]
+        )
+        return NewsItem(
+            title=article.title,
+            url=article.url,
+            source=article.source,
+            published_at=article.published_at,
+            rss_categories=rss_categories,
+            topics=topics,
+        )
