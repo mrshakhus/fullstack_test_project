@@ -8,6 +8,7 @@ const first: NewsItem = {
   source: 'Science Daily',
   published_at: '2026-03-02T00:30:00Z',
   rss_categories: ['science', 'health'],
+  topics: ['biology_and_evolution', 'health_medicine_and_nutrition'],
 };
 const second: NewsItem = {
   title: 'A new instrument for space exploration',
@@ -15,6 +16,7 @@ const second: NewsItem = {
   source: 'NASA',
   published_at: '2026-03-01T22:00:00Z',
   rss_categories: ['technology'],
+  topics: null,
 };
 const layoutItems: NewsItem[] = [first, second, {
   title: 'What a new study found about urban trees',
@@ -22,16 +24,27 @@ const layoutItems: NewsItem[] = [first, second, {
   source: 'Science Daily',
   published_at: '2026-03-01T20:00:00Z',
   rss_categories: ['science'],
+  topics: [],
 }, {
   title: 'A new look at daily movement and sleep',
   url: 'https://www.sciencedaily.com/releases/2026/03/fourth.htm',
   source: 'Science Daily',
   published_at: '2026-03-01T16:00:00Z',
   rss_categories: ['health'],
+  topics: ['health_medicine_and_nutrition'],
 }];
 const partialFeeds: NewsRead['feeds'] = emptyNews.feeds.map((feed) => (
   feed.id === 'nasa-technology' ? { ...feed, status: 'unavailable' } : feed
 ));
+const multipleUnavailableFeeds: NewsRead['feeds'] = emptyNews.feeds.map((feed) => (
+  feed.id === 'nasa-technology' || feed.id === 'sciencedaily-health'
+    ? { ...feed, status: 'unavailable' }
+    : feed
+));
+const allUnavailableFeeds: NewsRead['feeds'] = emptyNews.feeds.map((feed) => ({
+  ...feed,
+  status: 'unavailable' as const,
+}));
 
 function pauseResponse() {
   let release: (() => void) | undefined;
@@ -206,6 +219,7 @@ test('новости меняют порядок только по сохран�
     source: 'Science Daily',
     published_at: new Date(Date.parse(first.published_at) - index * 60_000).toISOString(),
     rss_categories: [index % 2 === 0 ? 'science' : 'health'],
+    topics: null,
   }));
   const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['technology'] };
   const savedProfile: ProfileRead = { ...draft, age: 25, zodiac_sign: 'taurus' };
@@ -325,13 +339,74 @@ test('принимает 120 кандидатов, но показывает т�
   await expect(links).toHaveText(fullCandidateSet.slice(0, 20).map((item) => item.title));
 });
 
-const successfulResponses = [
-  { label: 'все ленты пусты', items: [], feeds: emptyNews.feeds, message: 'Пока нет новостей.' },
-  { label: 'частичный сбой и нет статей', items: [], feeds: partialFeeds, message: 'В доступных лентах пока нет новостей.' },
-  { label: 'частичный сбой со статьями', items: [first], feeds: partialFeeds, message: '' },
+const singleUnavailableMessage = 'Лента NASA — Технологии недоступна: новости из неё могут быть устаревшими.';
+const multipleUnavailableMessage = 'Недоступные ленты — новости по ним могут быть устаревшими:';
+const allUnavailableFeedLabels = [
+  'Science Daily — Наука', 'Science Daily — Здоровье', 'Science Daily — Технологии',
+  'Science Daily — Природа и экология', 'Science Daily — Общество и образование', 'NASA — Технологии',
 ];
 
-for (const { label, items, feeds, message } of successfulResponses) {
+type SuccessfulResponse = {
+  label: string;
+  items: NewsItem[];
+  feeds: NewsRead['feeds'];
+  message: string;
+  warning: string | null;
+  unavailableList: string[];
+};
+
+const successfulResponses: SuccessfulResponse[] = [
+  {
+    label: 'все ленты пусты',
+    items: [],
+    feeds: emptyNews.feeds,
+    message: 'Пока нет новостей.',
+    warning: null,
+    unavailableList: [],
+  },
+  {
+    label: 'одна лента недоступна и статей нет',
+    items: [],
+    feeds: partialFeeds,
+    message: 'В доступных лентах пока нет новостей.',
+    warning: singleUnavailableMessage,
+    unavailableList: [],
+  },
+  {
+    label: 'одна лента недоступна, статьи есть',
+    items: [first],
+    feeds: partialFeeds,
+    message: '',
+    warning: singleUnavailableMessage,
+    unavailableList: [],
+  },
+  {
+    label: 'несколько лент недоступно',
+    items: [first],
+    feeds: multipleUnavailableFeeds,
+    message: '',
+    warning: multipleUnavailableMessage,
+    unavailableList: ['Science Daily — Здоровье', 'NASA — Технологии'],
+  },
+  {
+    label: 'все ленты недоступны, статей нет',
+    items: [],
+    feeds: allUnavailableFeeds,
+    message: 'Пока нет новостей.',
+    warning: multipleUnavailableMessage,
+    unavailableList: allUnavailableFeedLabels,
+  },
+  {
+    label: 'все ленты недоступны, статьи есть',
+    items: [first],
+    feeds: allUnavailableFeeds,
+    message: '',
+    warning: multipleUnavailableMessage,
+    unavailableList: allUnavailableFeedLabels,
+  },
+];
+
+for (const { label, items, feeds, message, warning, unavailableList } of successfulResponses) {
   test(`ответ 200: ${label}`, async ({ page }) => {
     await stubApi(page, (route) => route.fulfill({ json: { items, feeds } satisfies NewsRead }));
     await page.goto('/');
@@ -339,22 +414,23 @@ for (const { label, items, feeds, message } of successfulResponses) {
     if (message) await expect(tile.getByRole('status')).toContainText(message);
     if (items.length) await expect(tile.getByRole('link')).toHaveText(first.title);
     else await expect(tile.getByRole('link')).toHaveCount(0);
-    const warning = tile.getByText('NASA — Технологии');
-    if (feeds === partialFeeds) await expect(warning).toBeVisible();
-    else await expect(warning).toHaveCount(0);
+    if (warning) await expect(tile.getByText(warning, { exact: true })).toBeVisible();
+    else await expect(tile.getByText('устаревшими', { exact: false })).toHaveCount(0);
+    for (const feedLabel of unavailableList) {
+      await expect(tile.getByText(feedLabel, { exact: true })).toBeVisible();
+    }
     await expect(tile.getByRole('alert')).toHaveCount(0);
     await expect(tile.getByRole('button', { name: 'Повторить' })).toHaveCount(0);
   });
 }
 
-test('ответ 503 показывает недоступные ленты, повтор возвращает статьи', async ({ page }) => {
+test('ответ 503 считается ошибкой, повтор возвращает статьи', async ({ page }) => {
   const retryResponse = pauseResponse();
   let attempt = 0;
   const requests = await stubApi(page, async (route) => {
     attempt += 1;
     if (attempt === 1) {
-      const feeds = emptyNews.feeds.map((feed) => ({ ...feed, status: 'unavailable' as const }));
-      await route.fulfill({ status: 503, json: { items: [], feeds } satisfies NewsRead });
+      await route.fulfill({ status: 503, json: { ...emptyNews, items: [first] } satisfies NewsRead });
     } else {
       await retryResponse.wait;
       await route.fulfill({ json: { ...emptyNews, items: [first] } });
@@ -364,25 +440,22 @@ test('ответ 503 показывает недоступные ленты, п�
   const tile = page.getByRole('region', { name: 'Новости' });
   const retry = tile.getByRole('button', { name: 'Повторить' });
   await expect(tile.getByRole('alert')).toHaveText('Не удалось загрузить новости.');
-  await expect(tile.getByRole('listitem')).toHaveText([
-    'Science Daily — Наука', 'Science Daily — Здоровье', 'Science Daily — Технологии',
-    'Science Daily — Природа и экология', 'Science Daily — Общество и образование', 'NASA — Технологии',
-  ]);
   await expect(tile.getByRole('link')).toHaveCount(0);
+  await expect(tile.getByText('устаревшими', { exact: false })).toHaveCount(0);
   await retry.press('Enter');
   await expect(tile.getByRole('status')).toHaveText('Загружаем новости…');
   await expect(tile.getByRole('heading', { name: 'Новости' })).toBeFocused();
   retryResponse.release();
   await expect(tile.getByRole('link')).toHaveText(first.title);
   await expect(tile.getByRole('alert')).toHaveCount(0);
-  await expect(tile.getByText('Недоступные ленты:')).toHaveCount(0);
+  await expect(tile.getByText('устаревшими', { exact: false })).toHaveCount(0);
   await expect(retry).toHaveCount(0);
   expect(requests).toEqual([newsCandidatesPath, newsCandidatesPath]);
 });
 
 const failures: { label: string; respond: (route: Route) => Promise<void> }[] = [
   { label: 'сетевой сбой', respond: (route) => route.abort('failed') },
-  { label: 'некорректный JSON при 503', respond: (route) => route.fulfill({ status: 503, body: '<html>' }) },
+  { label: 'некорректный JSON', respond: (route) => route.fulfill({ status: 200, body: '<html>' }) },
   { label: 'неизвестный статус ленты', respond: (route) => route.fulfill({ json: {
     ...emptyNews, feeds: [{ ...emptyNews.feeds[0], status: 'unknown' }],
   } }) },
@@ -391,6 +464,19 @@ const failures: { label: string; respond: (route: Route) => Promise<void> }[] = 
   } }) },
   { label: 'некорректная дата статьи', respond: (route) => route.fulfill({ json: {
     ...emptyNews, items: [{ ...first, published_at: '2026-02-30T00:30:00Z' }],
+  } }) },
+  { label: 'неизвестная тема статьи', respond: (route) => route.fulfill({ json: {
+    ...emptyNews, items: [{ ...first, topics: ['unknown'] }],
+  } }) },
+  { label: 'нет поля topics', respond: (route) => route.fulfill({ json: {
+    ...emptyNews,
+    items: [{
+      title: first.title,
+      url: first.url,
+      source: first.source,
+      published_at: first.published_at,
+      rss_categories: first.rss_categories,
+    }],
   } }) },
   { label: 'больше 120 кандидатов', respond: (route) => route.fulfill({ json: {
     ...emptyNews, items: [...fullCandidateSet, first],
@@ -405,6 +491,6 @@ for (const { label, respond } of failures) {
     await expect(tile.getByRole('alert')).toHaveText('Не удалось загрузить новости.');
     await expect(tile.getByRole('button', { name: 'Повторить' })).toBeVisible();
     await expect(tile.getByRole('link')).toHaveCount(0);
-    await expect(tile.getByText('Недоступные ленты:')).toHaveCount(0);
+    await expect(tile.getByText('устаревшими', { exact: false })).toHaveCount(0);
   });
 }

@@ -138,6 +138,10 @@ export type NewsItem = {
      * Rss Categories
      */
     rss_categories: Array<RssCategory>;
+    /**
+     * Topics
+     */
+    topics: Array<NewsTopic> | null;
 };
 
 /**
@@ -153,6 +157,13 @@ export type NewsRead = {
      */
     feeds: Array<NewsFeed>;
 };
+
+/**
+ * NewsTopic
+ *
+ * Темы новостей и интересов пользователя.
+ */
+export type NewsTopic = 'space_and_astronomy' | 'engineering_and_technology' | 'earth_and_environment' | 'physics_and_chemistry' | 'biology_and_evolution' | 'energy' | 'health_medicine_and_nutrition' | 'psychology_and_behavior' | 'history_and_archaeology' | 'education' | 'business_and_industry' | 'ai_and_computing';
 
 /**
  * NewsView
@@ -543,10 +554,6 @@ export type ListNewsApiNewsGetErrors = {
      * Validation Error
      */
     422: HttpValidationError;
-    /**
-     * Ни одна новостная лента недоступна
-     */
-    503: NewsRead;
 };
 
 export type ListNewsApiNewsGetError = ListNewsApiNewsGetErrors[keyof ListNewsApiNewsGetErrors];

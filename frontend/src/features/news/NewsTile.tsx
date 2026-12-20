@@ -17,9 +17,20 @@ const maxVisibleItems = 20;
 type NewsState = { status: 'loading' } | NewsResult;
 
 function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
+  if (feeds.length === 0) return null;
+  if (feeds.length === 1) {
+    const feed = feeds[0];
+    return (
+      <div className="news-warning">
+        <p>
+          Лента {feed.source} — {topicLabels[feed.rss_category]} недоступна: новости из неё могут быть устаревшими.
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="news-warning">
-      <p>Недоступные ленты:</p>
+      <p>Недоступные ленты — новости по ним могут быть устаревшими:</p>
       <ul>
         {feeds.map((feed) => <li key={feed.id}>{feed.source} — {topicLabels[feed.rss_category]}</li>)}
       </ul>
@@ -35,12 +46,12 @@ export function NewsTile({ savedInterests }: { savedInterests: readonly Interest
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    // StrictMode сразу очищает пробный эффект: не запускаем лишний запрос к RSS.
+    // StrictMode сразу очищает пробный эффект: не запускаем лишний запрос новостей.
     queueMicrotask(() => {
       if (signal.aborted) return;
       void getNews(signal).then(
         (result) => { if (!signal.aborted) setState(result); },
-        () => { if (!signal.aborted) setState({ status: 'error', feeds: [] }); },
+        () => { if (!signal.aborted) setState({ status: 'error' }); },
       );
     });
     return () => controller.abort();
@@ -49,9 +60,9 @@ export function NewsTile({ savedInterests }: { savedInterests: readonly Interest
   const visibleItems = state.status === 'ready'
     ? rankNews(state.news.items, savedInterests).slice(0, maxVisibleItems)
     : [];
-  const unavailable = state.status === 'ready'
-    ? state.news.feeds.filter((feed) => feed.status === 'unavailable')
-    : state.status === 'error' ? state.feeds : [];
+  const feeds = state.status === 'ready' ? state.news.feeds : [];
+  const unavailable = feeds.filter((feed) => feed.status === 'unavailable');
+  const hasAvailableFeed = feeds.some((feed) => feed.status === 'ok');
 
   return (
     <section className="dashboard-tile dashboard-news" aria-labelledby="news-title">
@@ -60,7 +71,7 @@ export function NewsTile({ savedInterests }: { savedInterests: readonly Interest
         {state.status === 'loading' && <p className="dashboard-note">Загружаем новости…</p>}
         {state.status === 'ready' && visibleItems.length === 0 && (
           <p className="dashboard-empty">
-            {unavailable.length ? 'В доступных лентах пока нет новостей.' : 'Пока нет новостей.'}
+            {hasAvailableFeed && unavailable.length ? 'В доступных лентах пока нет новостей.' : 'Пока нет новостей.'}
           </p>
         )}
         {state.status === 'ready' && unavailable.length > 0 && <UnavailableFeeds feeds={unavailable} />}
@@ -68,7 +79,6 @@ export function NewsTile({ savedInterests }: { savedInterests: readonly Interest
       {state.status === 'error' && (
         <>
           <p role="alert" className="dashboard-error">Не удалось загрузить новости.</p>
-          {unavailable.length > 0 && <UnavailableFeeds feeds={unavailable} />}
           <button type="button" className="dashboard-button news-retry" onClick={() => {
             heading.current?.focus();
             setState({ status: 'loading' });
