@@ -95,3 +95,18 @@ async def reset_adaptation(
         await NewsService(session).reset_adaptation(guest_id, commit=True)
     except NewsProfileNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.delete(
+    "/management/articles",
+    status_code=204,
+    dependencies=[Depends(require_same_origin), Depends(require_guest_id)],
+    responses={
+        401: GUEST_SESSION_REQUIRED,
+        403: ORIGIN_FORBIDDEN,
+    },
+)
+async def delete_all_articles(
+    session: AsyncSession = Depends(get_async_session),
+) -> None:
+    await NewsService(session).delete_all_articles(commit=True)

@@ -190,6 +190,19 @@ class NewsService:
             delete(NewsTopicWeight).where(NewsTopicWeight.profile_id == profile_id)
         )
 
+    @transactional
+    async def delete_all_articles(self, *, commit: bool) -> None:
+        """Атомарно удаляет все новости и связанные с ними служебные данные.
+
+        Веса тем и статусы лент не имеют каскада от статей, поэтому очищаются явно;
+        профили и привычки не затрагиваются. Повторный вызов на пустой базе успешен.
+        """
+        await self.session.execute(delete(NewsTopicWeight))
+        await self.session.execute(delete(NewsRating))
+        await self.session.execute(delete(NewsArticleFeed))
+        await self.session.execute(delete(NewsFeedStatus))
+        await self.session.execute(delete(NewsArticle))
+
     async def _lock_profile(self, guest_id: UUID) -> UUID:
         """Сериализует изменения отметок и весов одного профиля."""
         profile_id = await self.session.scalar(
