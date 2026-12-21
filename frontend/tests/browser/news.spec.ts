@@ -74,11 +74,19 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
   profile?: (route: Route) => Promise<void>;
   newsAction?: (route: Route) => Promise<void>;
   managementDelete?: (route: Route) => Promise<void>;
+  managementLoad?: (route: Route) => Promise<void>;
 } = {}) {
   const newsRequests: string[] = [];
   await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
+    const isManagementLoad = pathname === '/api/news/management/load-snapshot'
+      && request.method() === 'POST';
+    if (isManagementLoad) {
+      if (options.managementLoad) await options.managementLoad(route);
+      else await route.abort();
+      return;
+    }
     const isManagementDelete = pathname === '/api/news/management/articles'
       && request.method() === 'DELETE';
     if (isManagementDelete) {
@@ -218,6 +226,11 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
       .getByRole('button', { name: 'Удалить все новости' });
     await expect(deleteAllNews).toBeFocused();
     await expect(deleteAllNews).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Tab');
+    const loadSnapshot = page.getByRole('region', { name: /Проверка новостей/ })
+      .getByRole('button', { name: 'Загрузить из дампа' });
+    await expect(loadSnapshot).toBeFocused();
+    await expect(loadSnapshot).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Tab');
     await expect(links.first()).toBeFocused();
     await expect(links.first()).toHaveCSS('outline-style', 'solid');
@@ -799,7 +812,11 @@ test('служебная плитка удаляет новости после �
   expect(adminBox?.y).toBeLessThan(newsBox?.y ?? 0);
 
   const deleteButton = adminTile.getByRole('button', { name: 'Удалить все новости' });
+  await expect(deleteButton).toHaveCSS('background-color', 'rgb(255, 245, 245)');
   await deleteButton.click();
+  await page.mouse.move(0, 0);
+  await expect(adminTile.getByRole('button', { name: 'Да, удалить все новости' }))
+    .toHaveCSS('background-color', 'rgb(178, 58, 58)');
   await adminTile.getByRole('button', { name: 'Отмена' }).click();
   await expect(deleteButton).toBeVisible();
   expect(deleteRequests).toBe(0);
@@ -812,4 +829,55 @@ test('служебная плитка удаляет новости после �
   await expect(newsTile.getByText('Пока нет новостей.', { exact: true })).toBeVisible();
   expect(deleteRequests).toBe(1);
   expect(requests).toEqual([newsPath, newsPath]);
+});
+
+test('служебная плитка загружает дамп на пустую базу и обновляет ленту', async ({ page }) => {
+  let loaded = false;
+  let loadRequests = 0;
+  const requests = await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: loaded ? [first] : [],
+  } satisfies NewsRead }), {
+    managementLoad: async (route) => {
+      loadRequests += 1;
+      loaded = true;
+      await route.fulfill({ json: {
+        articles_inserted: 1,
+        feed_links_inserted: 2,
+        feed_statuses_inserted: 6,
+      } });
+    },
+  });
+
+  await page.goto('/');
+  const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+  const newsTile = page.getByRole('region', { name: 'Новости' });
+  await expect(newsTile.getByText('Пока нет новостей.', { exact: true })).toBeVisible();
+
+  await adminTile.getByRole('button', { name: 'Загрузить из дампа' }).click();
+
+  await expect(adminTile.getByRole('status')).toHaveText(
+    'Дамп загружен: статей 1, связей с лентами 2, статусов лент 6. Лента ниже обновится.',
+  );
+  await expect(newsTile.getByRole('link')).toHaveText(first.title);
+  expect(loadRequests).toBe(1);
+  expect(requests).toEqual([newsPath, newsPath]);
+});
+
+test('служебная плитка показывает причину отказа загрузки дампа на непустую базу', async ({ page }) => {
+  await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: [first],
+  } satisfies NewsRead }), {
+    managementLoad: async (route) => {
+      await route.fulfill({ status: 409, json: { detail: 'Новости уже есть в базе' } });
+    },
+  });
+
+  await page.goto('/');
+  const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+
+  await adminTile.getByRole('button', { name: 'Загрузить из дампа' }).click();
+
+  await expect(adminTile.getByRole('alert')).toHaveText(
+    'Новости уже есть в базе — сначала удалите все новости.',
+  );
 });

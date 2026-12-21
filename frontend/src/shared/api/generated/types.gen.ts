@@ -212,6 +212,26 @@ export type NewsReason = {
 export type NewsReasonKind = 'profile_interest' | 'positive_rating' | 'negative_rating';
 
 /**
+ * NewsSnapshotLoadResult
+ *
+ * Количество строк, вставленных из дампа новостей по каждой таблице.
+ */
+export type NewsSnapshotLoadResult = {
+    /**
+     * Articles Inserted
+     */
+    articles_inserted: number;
+    /**
+     * Feed Links Inserted
+     */
+    feed_links_inserted: number;
+    /**
+     * Feed Statuses Inserted
+     */
+    feed_statuses_inserted: number;
+};
+
+/**
  * NewsTopic
  *
  * Темы новостей и интересов пользователя.
@@ -757,3 +777,38 @@ export type DeleteAllArticlesApiNewsManagementArticlesDeleteResponses = {
 };
 
 export type DeleteAllArticlesApiNewsManagementArticlesDeleteResponse = DeleteAllArticlesApiNewsManagementArticlesDeleteResponses[keyof DeleteAllArticlesApiNewsManagementArticlesDeleteResponses];
+
+export type LoadNewsSnapshotApiNewsManagementLoadSnapshotPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/news/management/load-snapshot';
+};
+
+export type LoadNewsSnapshotApiNewsManagementLoadSnapshotPostErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Новости уже есть в базе
+     */
+    409: unknown;
+    /**
+     * Файл дампа новостей недоступен
+     */
+    503: unknown;
+};
+
+export type LoadNewsSnapshotApiNewsManagementLoadSnapshotPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: NewsSnapshotLoadResult;
+};
+
+export type LoadNewsSnapshotApiNewsManagementLoadSnapshotPostResponse = LoadNewsSnapshotApiNewsManagementLoadSnapshotPostResponses[keyof LoadNewsSnapshotApiNewsManagementLoadSnapshotPostResponses];

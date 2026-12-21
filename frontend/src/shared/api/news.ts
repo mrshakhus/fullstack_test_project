@@ -1,12 +1,14 @@
 import type {
   DeleteAllArticlesApiNewsManagementArticlesDeleteData,
   ListNewsApiNewsGetData,
+  LoadNewsSnapshotApiNewsManagementLoadSnapshotPostData,
   NewsAdaptationRead,
   NewsFeed,
   NewsItem,
   NewsRatingValue,
   NewsRead,
   NewsReason,
+  NewsSnapshotLoadResult,
   RssCategory,
   ResetAdaptationApiNewsAdaptationDeleteData,
 } from './generated/types.gen';
@@ -17,6 +19,8 @@ const path: ListNewsApiNewsGetData['url'] = '/api/news';
 const adaptationPath: ResetAdaptationApiNewsAdaptationDeleteData['url'] = '/api/news/adaptation';
 const managementArticlesPath: DeleteAllArticlesApiNewsManagementArticlesDeleteData['url'] =
   '/api/news/management/articles';
+const loadSnapshotPath: LoadNewsSnapshotApiNewsManagementLoadSnapshotPostData['url'] =
+  '/api/news/management/load-snapshot';
 const maxCandidates = 120;
 const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -141,4 +145,35 @@ export async function resetNewsAdaptation(): Promise<void> {
 export async function deleteAllNewsArticles(): Promise<void> {
   const response = await apiRequest(managementArticlesPath, { method: 'DELETE' });
   expectNoContent(response, 'deletion');
+}
+
+function isSnapshotLoadResult(value: unknown): value is NewsSnapshotLoadResult {
+  return isRecord(value)
+    && typeof value.articles_inserted === 'number'
+    && Number.isInteger(value.articles_inserted)
+    && value.articles_inserted >= 0
+    && typeof value.feed_links_inserted === 'number'
+    && Number.isInteger(value.feed_links_inserted)
+    && value.feed_links_inserted >= 0
+    && typeof value.feed_statuses_inserted === 'number'
+    && Number.isInteger(value.feed_statuses_inserted)
+    && value.feed_statuses_inserted >= 0;
+}
+
+export async function loadNewsSnapshot(): Promise<NewsSnapshotLoadResult> {
+  const response = await apiRequest(loadSnapshotPath, { method: 'POST' });
+  if (response.status === 409) {
+    throw new Error('Новости уже есть в базе — сначала удалите все новости.');
+  }
+  if (response.status === 503) {
+    throw new Error('Файл дампа новостей недоступен.');
+  }
+  if (response.status !== 200) {
+    throw new Error(`News API returned HTTP ${response.status}`);
+  }
+  const result: unknown = await response.json();
+  if (!isSnapshotLoadResult(result)) {
+    throw new Error('Invalid news API response');
+  }
+  return result;
 }

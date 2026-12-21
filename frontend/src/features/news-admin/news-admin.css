@@ -29,22 +29,22 @@
   flex: 1 1 12rem;
 }
 
-.news-admin-delete-button {
+.dashboard-news-admin .news-admin-delete-button {
   color: #8f1d1d;
   border-color: #b26060;
   background: #fff5f5;
 }
 
-.news-admin-delete-button:hover:not(:disabled, [aria-disabled='true']) {
+.dashboard-news-admin .news-admin-delete-button:hover:not(:disabled, [aria-disabled='true']) {
   background: #fdecec;
 }
 
-.news-admin-confirm-button {
+.dashboard-news-admin .news-admin-confirm-button {
   color: #fff;
   border-color: #9c2c2c;
   background: #b23a3a;
 }
 
-.news-admin-confirm-button:hover:not(:disabled, [aria-disabled='true']) {
+.dashboard-news-admin .news-admin-confirm-button:hover:not(:disabled, [aria-disabled='true']) {
   background: #9c2c2c;
 }

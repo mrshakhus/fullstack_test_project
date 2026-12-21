@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { deleteAllNewsArticles } from '../../shared/api/news';
+import { deleteAllNewsArticles, loadNewsSnapshot } from '../../shared/api/news';
 import './news-admin.css';
 
 type NewsAdminTileProps = {
@@ -12,7 +12,9 @@ type ActionMessage = { kind: 'success'; text: string } | { kind: 'error'; text: 
 export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) {
   const [isConfirming, setIsConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isLoadingSnapshot, setIsLoadingSnapshot] = useState(false);
   const [message, setMessage] = useState<ActionMessage | null>(null);
+  const isBusy = isDeleting || isLoadingSnapshot;
 
   async function handleConfirmDelete() {
     setIsDeleting(true);
@@ -30,6 +32,30 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
     }
   }
 
+  async function handleLoadSnapshot() {
+    setIsLoadingSnapshot(true);
+    setMessage(null);
+    try {
+      const result = await loadNewsSnapshot();
+      setMessage({
+        kind: 'success',
+        text: `Дамп загружен: статей ${result.articles_inserted}, связей с лентами `
+          + `${result.feed_links_inserted}, статусов лент ${result.feed_statuses_inserted}. `
+          + 'Лента ниже обновится.',
+      });
+      onNewsChanged();
+    } catch (error) {
+      const knownMessage = error instanceof Error
+        && (error.message.startsWith('Новости уже есть') || error.message.startsWith('Файл дампа'));
+      setMessage({
+        kind: 'error',
+        text: knownMessage ? error.message : 'Не удалось загрузить дамп. Попробуйте ещё раз.',
+      });
+    } finally {
+      setIsLoadingSnapshot(false);
+    }
+  }
+
   return (
     <section className="dashboard-tile dashboard-news-admin" aria-labelledby="news-admin-title">
       <h2 id="news-admin-title">
@@ -37,7 +63,7 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
       </h2>
       <p className="dashboard-note">
         Служебная плитка: удаление затронет все статьи в базе, их отметки и адаптацию.
-        Профили и привычки сохранятся.
+        Профили и привычки сохранятся. Дамп можно загрузить, только когда новостей в базе нет.
       </p>
       {!canManage && (
         <p className="dashboard-note">Сначала откроется гостевая сессия — тогда плитка станет активной.</p>
@@ -50,24 +76,34 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
       )}
       <div className="news-admin-actions">
         {!isConfirming && (
-          <button
-            type="button"
-            className="dashboard-button news-admin-delete-button"
-            disabled={!canManage || isDeleting}
-            onClick={() => {
-              setMessage(null);
-              setIsConfirming(true);
-            }}
-          >
-            Удалить все новости
-          </button>
+          <>
+            <button
+              type="button"
+              className="dashboard-button news-admin-delete-button"
+              disabled={!canManage || isBusy}
+              onClick={() => {
+                setMessage(null);
+                setIsConfirming(true);
+              }}
+            >
+              Удалить все новости
+            </button>
+            <button
+              type="button"
+              className="dashboard-button"
+              disabled={!canManage || isBusy}
+              onClick={() => void handleLoadSnapshot()}
+            >
+              {isLoadingSnapshot ? 'Загружаем дамп…' : 'Загрузить из дампа'}
+            </button>
+          </>
         )}
         {isConfirming && (
           <>
             <button
               type="button"
               className="dashboard-button news-admin-confirm-button"
-              disabled={isDeleting}
+              disabled={isBusy}
               onClick={() => void handleConfirmDelete()}
             >
               {isDeleting ? 'Удаляем все новости…' : 'Да, удалить все новости'}
@@ -75,7 +111,7 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
             <button
               type="button"
               className="dashboard-button"
-              disabled={isDeleting}
+              disabled={isBusy}
               onClick={() => setIsConfirming(false)}
             >
               Отмена
@@ -83,6 +119,11 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
           </>
         )}
       </div>
+      {isLoadingSnapshot && (
+        <p role="status" className="dashboard-note">
+          Загружаем дамп… Обычно это занимает несколько секунд.
+        </p>
+      )}
     </section>
   );
 }
