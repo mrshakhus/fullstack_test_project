@@ -74,3 +74,23 @@ async def remove_rating(
         await NewsService(session).remove_rating(guest_id, article_id, commit=True)
     except (NewsProfileNotFoundError, NewsArticleNotFoundError) as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@router.delete(
+    "/adaptation",
+    status_code=204,
+    dependencies=[Depends(require_same_origin)],
+    responses={
+        401: GUEST_SESSION_REQUIRED,
+        403: ORIGIN_FORBIDDEN,
+        404: {"description": NewsProfileNotFoundError.public_message},
+    },
+)
+async def reset_adaptation(
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
+) -> None:
+    try:
+        await NewsService(session).reset_adaptation(guest_id, commit=True)
+    except NewsProfileNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error

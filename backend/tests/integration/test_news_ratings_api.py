@@ -16,18 +16,21 @@ _ORIGIN = "https://testserver"
 _SESSION_PATH = "/api/guest-session"
 _PROFILE_PATH = "/api/profile"
 _NEWS_PATH = "/api/news"
+_ADAPTATION_PATH = f"{_NEWS_PATH}/adaptation"
 _DEFAULT_PUBLISHED_AT = datetime(2026, 12, 12, 8, tzinfo=UTC)
 _NO_TOPICS: list[NewsTopic] = []
 
 type OpenClient = Callable[[], Awaitable[httpx.AsyncClient]]
 
 
-async def _start_profile(client: httpx.AsyncClient) -> None:
+async def _start_profile(
+    client: httpx.AsyncClient, *, interests: tuple[NewsTopic, ...] = ()
+) -> None:
     started = await client.post(_SESSION_PATH, headers={"Origin": _ORIGIN})
     assert started.status_code == 204
     saved = await client.put(
         _PROFILE_PATH,
-        json={"birth_date": "2000-06-15", "interests": []},
+        json={"birth_date": "2000-06-15", "interests": list(interests)},
     )
     assert saved.status_code == 201
 
@@ -578,6 +581,108 @@ async def test_rating_rejects_article_without_topics(
     assert await _read_weights(session_factory, guest_id) == {}
 
 
+async def test_reset_adaptation_clears_only_own_ratings_and_weights(
+    new_client: OpenClient,
+    issued_guest_ids: list[UUID],
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Сброс сохраняет интересы и данные другого профиля, повторный сброс безопасен."""
+    owner = await new_client()
+    other = await new_client()
+    await _start_profile(owner, interests=(NewsTopic.EDUCATION,))
+    await _start_profile(other)
+    owner_id, other_id = issued_guest_ids
+    energy = await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+    education = await _store_article(session_factory, article_urls, topics=[NewsTopic.EDUCATION])
+    for client, article_id, value in (
+        (owner, energy, NewsRatingValue.INTERESTING),
+        (owner, education, NewsRatingValue.NOT_INTERESTING),
+        (other, energy, NewsRatingValue.NOT_INTERESTING),
+    ):
+        rated = await client.put(
+            _rating_path(article_id), json={"value": value}, headers={"Origin": _ORIGIN}
+        )
+        assert rated.status_code == 204
+    assert await _read_weights(session_factory, owner_id) == {
+        NewsTopic.ENERGY: 1,
+        NewsTopic.EDUCATION: -1,
+    }
+
+    for _ in range(2):
+        response = await owner.delete(_ADAPTATION_PATH, headers={"Origin": _ORIGIN})
+
+        assert response.status_code == 204
+        assert response.content == b""
+        assert response.headers["cache-control"] == "no-store"
+        ratings = await _read_ratings(session_factory)
+        assert set(ratings) == {(other_id, energy)}
+        assert ratings[(other_id, energy)].value == NewsRatingValue.NOT_INTERESTING
+        assert await _read_weights(session_factory, owner_id) == {}
+        assert await _read_weights(session_factory, other_id) == {NewsTopic.ENERGY: -1}
+        profile = await owner.get(_PROFILE_PATH)
+        assert profile.status_code == 200
+        assert profile.json()["interests"] == [NewsTopic.EDUCATION]
+
+
+@pytest.mark.parametrize(
+    ("start_session", "status_code", "detail", "challenge"),
+    [
+        (False, 401, "Требуется гостевая сессия", "GuestSession"),
+        (True, 404, "Профиль не найден", None),
+    ],
+    ids=["no-session", "no-profile"],
+)
+async def test_reset_adaptation_requires_saved_guest_profile(
+    new_client: OpenClient,
+    start_session: bool,
+    status_code: int,
+    detail: str,
+    challenge: str | None,
+) -> None:
+    """Без сессии и без профиля API возвращает разные ошибки."""
+    client = await new_client()
+    if start_session:
+        started = await client.post(_SESSION_PATH, headers={"Origin": _ORIGIN})
+        assert started.status_code == 204
+
+    response = await client.delete(_ADAPTATION_PATH, headers={"Origin": _ORIGIN})
+
+    assert response.status_code == status_code
+    assert response.json() == {"detail": detail}
+    assert response.headers.get("www-authenticate") == challenge
+    assert response.headers["cache-control"] == "no-store"
+
+
+async def test_reset_adaptation_rejects_cross_origin_without_changes(
+    new_client: OpenClient,
+    issued_guest_ids: list[UUID],
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Сброс с чужим Origin сохраняет отметки и веса профиля."""
+    client = await new_client()
+    await _start_profile(client)
+    (guest_id,) = issued_guest_ids
+    article_id = await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+    rated = await client.put(
+        _rating_path(article_id),
+        json={"value": NewsRatingValue.INTERESTING},
+        headers={"Origin": _ORIGIN},
+    )
+    assert rated.status_code == 204
+
+    response = await client.delete(_ADAPTATION_PATH, headers={"Origin": "https://other.example"})
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Недопустимый источник запроса"}
+    assert response.headers["cache-control"] == "no-store"
+    ratings = await _read_ratings(session_factory)
+    assert set(ratings) == {(guest_id, article_id)}
+    assert ratings[(guest_id, article_id)].value == NewsRatingValue.INTERESTING
+    assert await _read_weights(session_factory, guest_id) == {NewsTopic.ENERGY: 1}
+
+
 async def test_rating_openapi_documents_contract(new_client: OpenClient) -> None:
     """OpenAPI описывает тело и статусы PUT, а также статусы DELETE отметки."""
     client = await new_client()
@@ -596,3 +701,14 @@ async def test_rating_openapi_documents_contract(new_client: OpenClient) -> None
     delete_operation = operations["delete"]
     assert set(delete_operation["responses"]) == {"204", "401", "403", "404", "422"}
     assert "requestBody" not in delete_operation
+
+
+async def test_reset_adaptation_openapi_documents_contract(new_client: OpenClient) -> None:
+    """OpenAPI описывает сброс без тела запроса и ответа 204."""
+    client = await new_client()
+    schema = (await client.get("/openapi.json")).json()
+
+    operation = schema["paths"][_ADAPTATION_PATH]["delete"]
+    assert set(operation["responses"]) == {"204", "401", "403", "404"}
+    assert "requestBody" not in operation
+    assert "content" not in operation["responses"]["204"]

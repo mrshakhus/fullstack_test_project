@@ -23,7 +23,7 @@ _FEED_IDS = tuple(feed.id for feed in FEEDS)
 
 
 class NewsProfileNotFoundError(LookupError):
-    """У гостя нет сохранённого профиля для отметки."""
+    """У гостя нет сохранённого профиля для изменения адаптации."""
 
     public_message = "Профиль не найден"
 
@@ -50,7 +50,7 @@ class NewsArticleWithoutTopicsError(ValueError):
 
 
 class NewsService:
-    """Читает сохранённые статьи и управляет отметками профиля."""
+    """Читает сохранённые статьи и управляет адаптацией профиля."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -84,11 +84,7 @@ class NewsService:
         Блокировка строки профиля сериализует конкурентные отметки одного профиля,
         чтобы пересчёт весов не потерял изменения соседней транзакции.
         """
-        profile_id = await self.session.scalar(
-            select(Profile.id).where(Profile.id == guest_id).with_for_update()
-        )
-        if profile_id is None:
-            raise NewsProfileNotFoundError()
+        profile_id = await self._lock_profile(guest_id)
         article = await self.session.get(NewsArticle, article_id)
         if article is None:
             raise NewsArticleNotFoundError()
@@ -118,11 +114,7 @@ class NewsService:
         Отсутствие отметки не ошибка; профиль и статья должны существовать.
         Блокировка строки профиля сериализует конкурентные изменения отметок.
         """
-        profile_id = await self.session.scalar(
-            select(Profile.id).where(Profile.id == guest_id).with_for_update()
-        )
-        if profile_id is None:
-            raise NewsProfileNotFoundError()
+        profile_id = await self._lock_profile(guest_id)
         if await self.session.get(NewsArticle, article_id) is None:
             raise NewsArticleNotFoundError()
         await self.session.execute(
@@ -132,6 +124,24 @@ class NewsService:
             )
         )
         await self._replace_topic_weights(profile_id)
+
+    @transactional
+    async def reset_adaptation(self, guest_id: UUID, *, commit: bool) -> None:
+        """Атомарно удаляет все отметки и веса профиля, сохраняя его интересы."""
+        profile_id = await self._lock_profile(guest_id)
+        await self.session.execute(delete(NewsRating).where(NewsRating.profile_id == profile_id))
+        await self.session.execute(
+            delete(NewsTopicWeight).where(NewsTopicWeight.profile_id == profile_id)
+        )
+
+    async def _lock_profile(self, guest_id: UUID) -> UUID:
+        """Сериализует изменения отметок и весов одного профиля."""
+        profile_id = await self.session.scalar(
+            select(Profile.id).where(Profile.id == guest_id).with_for_update()
+        )
+        if profile_id is None:
+            raise NewsProfileNotFoundError()
+        return profile_id
 
     async def _replace_topic_weights(self, profile_id: UUID) -> None:
         """Пересчитывает веса тем профиля из всех его отметок и заменяет строки весов."""
