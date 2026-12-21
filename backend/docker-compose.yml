@@ -24,6 +24,7 @@ services:
       dockerfile: ./Dockerfile
     volumes:
       - ./app:/code/app:ro
+      - ./news_snapshot.sql:/code/news_snapshot.sql:ro
     platform: linux/x86_64
     container_name: dayspace_api
     restart: always

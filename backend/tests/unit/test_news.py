@@ -9,6 +9,7 @@ import pytest
 from app.api.news import rss
 from app.api.news.feeds import NASA_TECHNOLOGY_FEED, SCIENCEDAILY_SCIENCE_FEED
 from app.api.news.rss import RssItem, load_feed
+from app.api.news.service import extract_snapshot_inserts
 
 _SCIENCEDAILY_RELEASES = "https://www.sciencedaily.com/releases/"
 
@@ -205,3 +206,20 @@ async def test_load_feed_does_not_log_raw_transport_errors(
         f"News feed unavailable: feed={SCIENCEDAILY_SCIENCE_FEED.id} reason=ReadError"
     ]
     assert "Raw upstream diagnostic" not in caplog.text
+
+
+def test_extract_snapshot_inserts_keeps_only_whitelisted_complete_statements() -> None:
+    """Парсер дампа пропускает служебные строки и чужие таблицы, склеивает многострочные INSERT."""
+    text = (
+        "\\restrict token\n"
+        "SET statement_timeout = 0;\n"
+        "INSERT INTO public.profiles (id) VALUES ('profile');\n"
+        "INSERT INTO public.news_articles (id) VALUES\n    ('article');\n"
+        "INSERT INTO news_feed_statuses (feed_id) VALUES ('feed');\n"
+        "INSERT INTO public.news_articles (id) VALUES ('unfinished')\n"
+    )
+
+    statements = extract_snapshot_inserts(text)
+
+    assert [table for table, _ in statements] == ["news_articles", "news_feed_statuses"]
+    assert statements[0][1].startswith("INSERT INTO public.news_articles")

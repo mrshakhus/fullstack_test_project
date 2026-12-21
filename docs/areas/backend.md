@@ -270,6 +270,16 @@ cookie (`401`) и совпадающий `Origin` (`403`). Если профил
 удаления таблица `news_articles` пуста, поэтому `news_seed` при следующем запуске Compose
 загрузит дамп заново. Ответы помечены `Cache-Control: no-store`.
 
+`POST /api/news/management/load-snapshot` без тела накатывает дамп `news_snapshot.sql` на
+пустую базу. Путь к файлу задаёт константа `NEWS_SNAPSHOT_PATH` в сервисе новостей; в Compose
+тот же файл смонтирован в API только для чтения. Нужны гостевая сессия (`401`) и совпадающий
+`Origin` (`403`); сохранённый профиль не требуется. Если в `news_articles` уже есть статьи —
+`409`, если файл недоступен — `503`. В одной транзакции исполняются только INSERT-операторы
+дампа в таблицы `news_articles`, `news_article_feeds` и `news_feed_statuses`; остальные
+строки pg_dump пропускаются. Успех — `200` со счётчиками вставленных строк
+(`articles_inserted`, `feed_links_inserted`, `feed_statuses_inserted`). Ответы помечены
+`Cache-Control: no-store`.
+
 | ID ленты | Источник и RSS | Рубрика | Допустимые ссылки |
 |---|---|---|---|
 | `sciencedaily-science` | Science Daily: [Science] | `science` | `www.sciencedaily.com/releases/…` |

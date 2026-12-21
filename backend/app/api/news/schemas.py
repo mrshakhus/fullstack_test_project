@@ -72,3 +72,11 @@ class NewsRead(BaseModel):
     items: list[NewsItem]
     feeds: list[NewsFeed]
     adaptation: NewsAdaptationRead
+
+
+class NewsSnapshotLoadResult(BaseModel):
+    """Количество строк, вставленных из дампа новостей по каждой таблице."""
+
+    articles_inserted: int
+    feed_links_inserted: int
+    feed_statuses_inserted: int

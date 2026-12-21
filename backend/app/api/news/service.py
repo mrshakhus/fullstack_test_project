@@ -1,7 +1,11 @@
+import asyncio
+import re
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.news.feeds import FEEDS, RssCategory
@@ -13,6 +17,7 @@ from app.api.news.schemas import (
     NewsItem,
     NewsRatingValue,
     NewsRead,
+    NewsSnapshotLoadResult,
     NewsTopicWeightRead,
 )
 from app.api.news.weights import calculate_topic_weights
@@ -29,6 +34,8 @@ from app.news_topics import NewsTopic
 
 _MAX_CANDIDATES_PER_FEED = 20
 _FEED_IDS = tuple(feed.id for feed in FEEDS)
+NEWS_SNAPSHOT_PATH = Path("news_snapshot.sql")
+_SNAPSHOT_TABLES = ("news_articles", "news_article_feeds", "news_feed_statuses")
 
 
 class NewsProfileNotFoundError(LookupError):
@@ -56,6 +63,47 @@ class NewsArticleWithoutTopicsError(ValueError):
 
     def __init__(self) -> None:
         super().__init__(self.public_message)
+
+
+class NewsSnapshotNotEmptyError(ValueError):
+    """База уже содержит новости, поэтому дамп на неё накатывать нельзя."""
+
+    public_message = "Новости уже есть в базе"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
+
+class NewsSnapshotUnavailableError(RuntimeError):
+    """Файл дампа новостей недоступен для чтения."""
+
+    public_message = "Файл дампа новостей недоступен"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
+
+def extract_snapshot_inserts(text: str) -> list[tuple[str, str]]:
+    """Возвращает INSERT-операторы дампа только для разрешённых таблиц новостей.
+
+    Остальные строки pg_dump (``SET``, ``\\restrict``, комментарии и вставки
+    в чужие таблицы) пропускаются; многострочный оператор склеивается до ``;``.
+    """
+    statements: list[tuple[str, str]] = []
+    buffer: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not buffer and not stripped.startswith("INSERT INTO"):
+            continue
+        buffer.append(line)
+        if not stripped.endswith(";"):
+            continue
+        statement = "\n".join(buffer).strip()
+        buffer.clear()
+        match = re.match(r"INSERT INTO\s+(?:public\.)?(\w+)", statement)
+        if match is not None and match.group(1) in _SNAPSHOT_TABLES:
+            statements.append((match.group(1), statement))
+    return statements
 
 
 class NewsService:
@@ -202,6 +250,35 @@ class NewsService:
         await self.session.execute(delete(NewsArticleFeed))
         await self.session.execute(delete(NewsFeedStatus))
         await self.session.execute(delete(NewsArticle))
+
+    @transactional
+    async def load_snapshot(self, *, commit: bool) -> NewsSnapshotLoadResult:
+        """Накатывает дамп новостей на пустую базу одной транзакцией.
+
+        Дамп исполняется как есть операторами INSERT в три новостные таблицы;
+        при непустой базе или недоступном файле ничего не изменяется.
+        """
+        has_articles = await self.session.scalar(select(NewsArticle.id).limit(1)) is not None
+        if has_articles:
+            raise NewsSnapshotNotEmptyError()
+        try:
+            text = await asyncio.to_thread(NEWS_SNAPSHOT_PATH.read_text, encoding="utf-8")
+        except OSError as error:
+            raise NewsSnapshotUnavailableError() from error
+
+        counts: dict[str, int] = {table: 0 for table in _SNAPSHOT_TABLES}
+        connection = await self.session.connection()
+        try:
+            for table, statement in extract_snapshot_inserts(text):
+                await connection.exec_driver_sql(statement)
+                counts[table] += 1
+        except IntegrityError as error:
+            raise NewsSnapshotNotEmptyError() from error
+        return NewsSnapshotLoadResult(
+            articles_inserted=counts["news_articles"],
+            feed_links_inserted=counts["news_article_feeds"],
+            feed_statuses_inserted=counts["news_feed_statuses"],
+        )
 
     async def _lock_profile(self, guest_id: UUID) -> UUID:
         """Сериализует изменения отметок и весов одного профиля."""
