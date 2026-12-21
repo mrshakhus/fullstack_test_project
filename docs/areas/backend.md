@@ -80,6 +80,12 @@ Uvicorn идут в тот же поток. Записи в файл нет. У�
   `news_feed_statuses`, `news_ratings`, `news_topic_weights`. Миграции не предназначены для обновления чужой схемы.
 - В Compose `api` и `migrator` монтируют `app/` только для чтения. `upgrade head` читает
   готовые ревизии и меняет БД; новые файлы ревизий создаются из WSL, не в этих контейнерах.
+- Одноразовый сервис `news_seed` (образ `postgres:16`) после мигратора загружает дамп
+  [`backend/news_snapshot.sql`](../../backend/news_snapshot.sql) только если таблица
+  `news_articles` пуста; API ждёт его успешного завершения вместе с мигратором. Дамп содержит
+  данные только таблиц `news_articles`, `news_article_feeds` и `news_feed_statuses` (без
+  профилей, отметок и весов) и привязан к текущей схеме: после изменения колонок его нужно
+  перегенерировать `pg_dump --data-only --inserts --column-inserts` по этим трём таблицам.
 - Compose использует отдельный именованный том. Запуск приложения через Compose включает
   migrator; `docker compose down` без `-v` сохраняет том.
 

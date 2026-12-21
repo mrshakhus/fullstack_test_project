@@ -36,6 +36,8 @@ services:
         condition: service_healthy
       migrator:
         condition: service_completed_successfully
+      news_seed:
+        condition: service_completed_successfully
     networks:
       dayspace_network:
 
@@ -54,6 +56,34 @@ services:
       postgres_db:
         condition: service_healthy
     command: alembic -c app/alembic.ini upgrade head
+    networks:
+      dayspace_network:
+
+  news_seed:
+    image: postgres:16
+    container_name: dayspace_news_seed
+    restart: "no"
+    env_file:
+      - .env
+    volumes:
+      - ./news_snapshot.sql:/dump/news_snapshot.sql:ro
+    depends_on:
+      postgres_db:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -eu
+        export PGPASSWORD="$$POSTGRES_PASSWORD"
+        count=$$(psql -h postgres_db -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -tAc "SELECT count(*) FROM news_articles")
+        if [ "$$count" = "0" ]; then
+          echo "news_seed: loading news snapshot"
+          psql -h postgres_db -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v ON_ERROR_STOP=1 --single-transaction -f /dump/news_snapshot.sql
+        else
+          echo "news_seed: news_articles already contains $$count rows, skipping snapshot"
+        fi
     networks:
       dayspace_network:
 
