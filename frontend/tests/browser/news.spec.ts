@@ -136,10 +136,10 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
     for (const [index, item] of layoutItems.entries()) {
       await expect(links.nth(index)).toHaveAttribute('href', item.url);
     }
-    await expect(cards.nth(0)).toContainText('Science Daily · 1 марта 2026 г.');
+    await expect(cards.nth(0)).toContainText('Science Daily · Наука, Здоровье · 1 марта 2026 г.');
     await expect(cards.nth(0).getByText('Биология и эволюция', { exact: true })).toBeVisible();
     await expect(cards.nth(0).getByText('Здоровье, медицина и питание', { exact: true })).toBeVisible();
-    await expect(cards.nth(1)).toContainText('NASA · 1 марта 2026 г.');
+    await expect(cards.nth(1)).toContainText('NASA · Технологии · 1 марта 2026 г.');
     await expect(cards.nth(1).getByText('Космос и астрономия', { exact: true })).toBeVisible();
     await expect(stories.getByRole('img')).toHaveCount(0);
     await expect(stories.getByRole('time').first()).toHaveAttribute('datetime', first.published_at);

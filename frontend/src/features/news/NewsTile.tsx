@@ -236,6 +236,12 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                 )}
                 <p className="news-meta">
                   <span>{item.source}</span>
+                  {item.rss_categories.length > 0 && (
+                    <>
+                      {' · '}
+                      {[...new Set(item.rss_categories)].map((category) => rssCategoryLabels[category]).join(', ')}
+                    </>
+                  )}
                   {' · '}
                   <time dateTime={item.published_at}>{dateFormatter.format(new Date(item.published_at))}</time>
                 </p>
