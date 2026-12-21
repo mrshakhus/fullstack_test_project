@@ -730,3 +730,30 @@ export type ResetAdaptationApiNewsAdaptationDeleteResponses = {
 };
 
 export type ResetAdaptationApiNewsAdaptationDeleteResponse = ResetAdaptationApiNewsAdaptationDeleteResponses[keyof ResetAdaptationApiNewsAdaptationDeleteResponses];
+
+export type DeleteAllArticlesApiNewsManagementArticlesDeleteData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/news/management/articles';
+};
+
+export type DeleteAllArticlesApiNewsManagementArticlesDeleteErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+};
+
+export type DeleteAllArticlesApiNewsManagementArticlesDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteAllArticlesApiNewsManagementArticlesDeleteResponse = DeleteAllArticlesApiNewsManagementArticlesDeleteResponses[keyof DeleteAllArticlesApiNewsManagementArticlesDeleteResponses];

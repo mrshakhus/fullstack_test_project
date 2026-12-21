@@ -1,4 +1,5 @@
 import type {
+  DeleteAllArticlesApiNewsManagementArticlesDeleteData,
   ListNewsApiNewsGetData,
   NewsAdaptationRead,
   NewsFeed,
@@ -14,6 +15,8 @@ import { apiRequest } from './request';
 
 const path: ListNewsApiNewsGetData['url'] = '/api/news';
 const adaptationPath: ResetAdaptationApiNewsAdaptationDeleteData['url'] = '/api/news/adaptation';
+const managementArticlesPath: DeleteAllArticlesApiNewsManagementArticlesDeleteData['url'] =
+  '/api/news/management/articles';
 const maxCandidates = 120;
 const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -133,4 +136,9 @@ export async function removeNewsRating(articleId: string): Promise<void> {
 export async function resetNewsAdaptation(): Promise<void> {
   const response = await apiRequest(adaptationPath, { method: 'DELETE' });
   expectNoContent(response, 'adaptation reset');
+}
+
+export async function deleteAllNewsArticles(): Promise<void> {
+  const response = await apiRequest(managementArticlesPath, { method: 'DELETE' });
+  expectNoContent(response, 'deletion');
 }

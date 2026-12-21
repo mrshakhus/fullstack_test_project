@@ -73,11 +73,19 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
   sessionGate?: Promise<void>;
   profile?: (route: Route) => Promise<void>;
   newsAction?: (route: Route) => Promise<void>;
+  managementDelete?: (route: Route) => Promise<void>;
 } = {}) {
   const newsRequests: string[] = [];
   await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
+    const isManagementDelete = pathname === '/api/news/management/articles'
+      && request.method() === 'DELETE';
+    if (isManagementDelete) {
+      if (options.managementDelete) await options.managementDelete(route);
+      else await route.abort();
+      return;
+    }
     const isRatingAction = /^\/api\/news\/[^/]+\/rating$/.test(pathname)
       && (request.method() === 'PUT' || request.method() === 'DELETE');
     const isResetAction = pathname === '/api/news/adaptation' && request.method() === 'DELETE';
@@ -205,6 +213,11 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
       await expect(card).toBeFocused();
       await expect(card).toHaveCSS('outline-style', 'solid');
     }
+    await page.keyboard.press('Tab');
+    const deleteAllNews = page.getByRole('region', { name: /Проверка новостей/ })
+      .getByRole('button', { name: 'Удалить все новости' });
+    await expect(deleteAllNews).toBeFocused();
+    await expect(deleteAllNews).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Tab');
     await expect(links.first()).toBeFocused();
     await expect(links.first()).toHaveCSS('outline-style', 'solid');
@@ -759,3 +772,44 @@ for (const { label, respond } of failures) {
     await expect(tile.getByText('устаревшими', { exact: false })).toHaveCount(0);
   });
 }
+
+test('служебная плитка удаляет новости после подтверждения и обновляет ленту', async ({ page }) => {
+  let deleted = false;
+  let deleteRequests = 0;
+  const requests = await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: deleted ? [] : [first],
+  } satisfies NewsRead }), {
+    managementDelete: async (route) => {
+      deleteRequests += 1;
+      deleted = true;
+      await route.fulfill({ status: 204 });
+    },
+  });
+
+  await page.goto('/');
+  const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+  const newsTile = page.getByRole('region', { name: 'Новости' });
+  await expect(adminTile.getByRole('heading', { name: /Проверка новостей/ })).toBeVisible();
+  await expect(adminTile.getByText('для проверяющего', { exact: true })).toBeVisible();
+  await expect(newsTile.getByRole('link')).toHaveText(first.title);
+  const adminBox = await adminTile.boundingBox();
+  const newsBox = await newsTile.boundingBox();
+  expect(adminBox).not.toBeNull();
+  expect(newsBox).not.toBeNull();
+  expect(adminBox?.y).toBeLessThan(newsBox?.y ?? 0);
+
+  const deleteButton = adminTile.getByRole('button', { name: 'Удалить все новости' });
+  await deleteButton.click();
+  await adminTile.getByRole('button', { name: 'Отмена' }).click();
+  await expect(deleteButton).toBeVisible();
+  expect(deleteRequests).toBe(0);
+
+  await deleteButton.click();
+  await adminTile.getByRole('button', { name: 'Да, удалить все новости' }).click();
+
+  await expect(adminTile.getByRole('status')).toHaveText('Все новости удалены. Лента ниже обновится.');
+  await expect(newsTile.getByRole('link')).toHaveCount(0);
+  await expect(newsTile.getByText('Пока нет новостей.', { exact: true })).toBeVisible();
+  expect(deleteRequests).toBe(1);
+  expect(requests).toEqual([newsPath, newsPath]);
+});

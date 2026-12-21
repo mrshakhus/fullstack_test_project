@@ -1,0 +1,50 @@
+.dashboard-news-admin {
+  border-style: dashed;
+  border-color: #7a9b88;
+  background: #f7fbf8;
+}
+
+.news-admin-badge {
+  display: inline-block;
+  margin-inline-start: 0.375rem;
+  padding: 0.125rem 0.5rem;
+  border: 1px solid #7a9b88;
+  border-radius: 999px;
+  color: #33523f;
+  background: #e8f3ec;
+  font-size: 0.75rem;
+  font-weight: 650;
+  line-height: 1.4;
+  vertical-align: middle;
+}
+
+.news-admin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.75rem;
+}
+
+.news-admin-actions button {
+  flex: 1 1 12rem;
+}
+
+.news-admin-delete-button {
+  color: #8f1d1d;
+  border-color: #b26060;
+  background: #fff5f5;
+}
+
+.news-admin-delete-button:hover:not(:disabled, [aria-disabled='true']) {
+  background: #fdecec;
+}
+
+.news-admin-confirm-button {
+  color: #fff;
+  border-color: #9c2c2c;
+  background: #b23a3a;
+}
+
+.news-admin-confirm-button:hover:not(:disabled, [aria-disabled='true']) {
+  background: #9c2c2c;
+}

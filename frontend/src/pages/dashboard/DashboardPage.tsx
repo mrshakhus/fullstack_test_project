@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { DailyTile } from '../../features/daily/DailyTile';
 import { DiceTile } from '../../features/dice/DiceTile';
 import { HabitsTile } from '../../features/habits/HabitsTile';
+import { NewsAdminTile } from '../../features/news-admin/NewsAdminTile';
 import { NewsTile } from '../../features/news/NewsTile';
 import { ProfileTile, type SavedProfileState } from '../../features/profile/ProfileTile';
 import { TarotTile } from '../../features/tarot/TarotTile';
@@ -18,10 +19,14 @@ export function DashboardPage() {
   const [savedProfile, setSavedProfile] = useState<SavedProfileState>({ kind: 'loading' });
   const [newsReloadKey, setNewsReloadKey] = useState(0);
 
+  const reloadNews = useCallback(() => {
+    setNewsReloadKey((key) => key + 1);
+  }, []);
+
   const handleSavedProfileChange = useCallback((state: SavedProfileState) => {
     setSavedProfile(state);
-    if (state.kind === 'ready') setNewsReloadKey((key) => key + 1);
-  }, []);
+    if (state.kind === 'ready') reloadNews();
+  }, [reloadNews]);
 
   useEffect(() => {
     let active = true;
@@ -80,6 +85,7 @@ export function DashboardPage() {
           <DiceTile selectedDate={selectedDate} />
           <TarotTile selectedDate={selectedDate} />
         </div>
+        <NewsAdminTile canManage={session === 'ready'} onNewsChanged={reloadNews} />
         <NewsTile hasSavedProfile={savedProfile.kind === 'ready'} reloadKey={newsReloadKey} />
       </div>
     </main>
