@@ -68,6 +68,7 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
   const infoTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const suppressInfoFocusRef = useRef(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -116,6 +117,7 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
       if (event.key === 'Escape') {
         setOpenInfoArticleId(null);
         setPinnedInfoArticleId(null);
+        suppressInfoFocusRef.current = true;
         infoTriggerRef.current?.focus();
       }
     };
@@ -136,6 +138,29 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
   const hasAdaptation = adaptation !== undefined
     && (adaptation.weights.length > 0 || adaptation.ratings_count > 0);
   const isUpdating = pendingArticleId !== null || isResetPending;
+
+  function previewInfo(articleId: string) {
+    setOpenInfoArticleId(articleId);
+    setOpenMenuArticleId(null);
+  }
+
+  function previewInfoOnFocus(articleId: string) {
+    if (suppressInfoFocusRef.current) {
+      suppressInfoFocusRef.current = false;
+      return;
+    }
+    previewInfo(articleId);
+  }
+
+  function togglePinnedInfo(articleId: string) {
+    if (pinnedInfoArticleId === articleId) {
+      setPinnedInfoArticleId(null);
+      setOpenInfoArticleId(null);
+    } else {
+      setPinnedInfoArticleId(articleId);
+      setOpenMenuArticleId(null);
+    }
+  }
 
   async function reloadAfterAction() {
     const result = await getNews();
@@ -249,7 +274,9 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
       {visibleItems.length > 0 && (
         <ol className="news-list" role="list" aria-label="Статьи">
           {visibleItems.map((item) => {
-            const canRate = hasSavedProfile && (item.topics?.length ?? 0) > 0;
+            const hasTopics = (item.topics?.length ?? 0) > 0;
+            const canRate = hasSavedProfile && hasTopics;
+            const showWarning = !canRate && item.reasons.length === 0;
             const isMenuOpen = openMenuArticleId === item.id;
             const isInfoOpen = openInfoArticleId === item.id || pinnedInfoArticleId === item.id;
             return (
@@ -262,7 +289,7 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                 <h3 className="news-title">
                   <a className="news-headline" href={item.url} lang="en">{item.title}</a>
                 </h3>
-                {(canRate || item.reasons.length > 0) && (
+                {(canRate || item.reasons.length > 0 || showWarning) && (
                   <div
                     className="news-card-menu"
                     data-open-news-menu={isMenuOpen ? '' : undefined}
@@ -284,19 +311,9 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                           className="news-card-menu-button news-card-info-button"
                           aria-expanded={isInfoOpen}
                           aria-label={`Подробнее о подборе: ${item.title}`}
-                          onMouseEnter={() => {
-                            setOpenInfoArticleId(item.id);
-                            setOpenMenuArticleId(null);
-                          }}
-                          onClick={() => {
-                            if (pinnedInfoArticleId === item.id) {
-                              setPinnedInfoArticleId(null);
-                              setOpenInfoArticleId(null);
-                            } else {
-                              setPinnedInfoArticleId(item.id);
-                              setOpenMenuArticleId(null);
-                            }
-                          }}
+                          onMouseEnter={() => previewInfo(item.id)}
+                          onFocus={() => previewInfoOnFocus(item.id)}
+                          onClick={() => togglePinnedInfo(item.id)}
                         >
                           <svg aria-hidden="true" className="news-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                             <circle cx="12" cy="12" r="9" />
@@ -305,6 +322,24 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                           </svg>
                         </button>
                       </>
+                    )}
+                    {showWarning && (
+                      <button
+                        ref={(element) => { if (isInfoOpen) infoTriggerRef.current = element; }}
+                        type="button"
+                        className="news-card-menu-button news-card-warning-button"
+                        aria-expanded={isInfoOpen}
+                        aria-label={`Почему недоступны действия: ${item.title}`}
+                        onMouseEnter={() => previewInfo(item.id)}
+                        onFocus={() => previewInfoOnFocus(item.id)}
+                        onClick={() => togglePinnedInfo(item.id)}
+                      >
+                        <svg aria-hidden="true" className="news-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                          <circle cx="12" cy="12" r="9" />
+                          <path d="M12 8v5" />
+                          <path d="M12 16.5h.01" strokeWidth="3" />
+                        </svg>
+                      </button>
                     )}
                     {canRate && (
                       <>
@@ -347,6 +382,16 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                             </ul>
                           </div>
                         ))}
+                      </div>
+                    )}
+                    {showWarning && isInfoOpen && (
+                      <div className="news-info-popover" role="note" aria-label={`Недоступно: ${item.title}`}>
+                        {!hasSavedProfile && (
+                          <p>Сначала сохраните профиль — тогда можно будет оценивать новости и видеть причины подбора.</p>
+                        )}
+                        {!hasTopics && (
+                          <p>У этой новости нет тем — её нельзя оценить.</p>
+                        )}
                       </div>
                     )}
                     {canRate && isMenuOpen && (

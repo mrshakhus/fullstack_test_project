@@ -208,9 +208,31 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
     await page.keyboard.press('Tab');
     await expect(links.first()).toBeFocused();
     await expect(links.first()).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Tab');
+    const warning = cards.nth(0).getByRole('button', { name: /Почему недоступны действия/ });
+    await expect(warning).toBeFocused();
+    await expect(warning).toHaveCSS('outline-style', 'solid');
+    await expect(cards.nth(0).getByRole('note', { name: /Недоступно/ }).getByText(
+      'Сначала сохраните профиль — тогда можно будет оценивать новости и видеть причины подбора.',
+      { exact: true },
+    )).toBeVisible();
+    await cards.nth(0).getByRole('note', { name: /Недоступно/ }).getByText(
+      'Сначала сохраните профиль — тогда можно будет оценивать новости и видеть причины подбора.',
+      { exact: true },
+    ).hover();
+    await expect(cards.nth(0).getByRole('note', { name: /Недоступно/ })).toBeVisible();
+    await warning.press('Enter');
+    await expect(cards.nth(0).getByRole('note', { name: /Недоступно/ }).getByText(
+      'Сначала сохраните профиль — тогда можно будет оценивать новости и видеть причины подбора.',
+      { exact: true },
+    )).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(cards.nth(0).getByRole('note', { name: /Недоступно/ })).toHaveCount(0);
+    await expect(warning).toBeFocused();
     for (let index = 1; index < layoutItems.length; index += 1) {
       await page.keyboard.press('Tab');
       await expect(links.nth(index)).toBeFocused();
+      await page.keyboard.press('Tab');
     }
     await links.first().press('Enter');
     await expect(page).toHaveURL(first.url);
