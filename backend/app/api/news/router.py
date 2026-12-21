@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.guest_session.dependencies import require_guest_id, require_same_origin
+from app.api.guest_session.dependencies import read_guest_id, require_guest_id, require_same_origin
 from app.api.news.schemas import NewsRatingWrite, NewsRead
 from app.api.news.service import (
     NewsArticleNotFoundError,
@@ -24,8 +24,9 @@ _RATING_WITHOUT_TOPICS = {"description": NewsArticleWithoutTopicsError.public_me
 async def list_news(
     response: Response,
     session: AsyncSession = Depends(get_async_session),
+    guest_id: UUID | None = Depends(read_guest_id),
 ) -> NewsRead:
-    news = await NewsService(session).load_news()
+    news = await NewsService(session).load_news(guest_id)
     response.headers["Cache-Control"] = "no-store"
     return news
 

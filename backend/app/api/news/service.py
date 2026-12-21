@@ -5,7 +5,16 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.news.feeds import FEEDS, RssCategory
-from app.api.news.schemas import FeedStatus, NewsFeed, NewsItem, NewsRatingValue, NewsRead
+from app.api.news.ranking import rank_news
+from app.api.news.schemas import (
+    FeedStatus,
+    NewsAdaptationRead,
+    NewsFeed,
+    NewsItem,
+    NewsRatingValue,
+    NewsRead,
+    NewsTopicWeightRead,
+)
 from app.api.news.weights import calculate_topic_weights
 from app.db.models import (
     NewsArticle,
@@ -55,8 +64,8 @@ class NewsService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def load_news(self) -> NewsRead:
-        """Возвращает кандидатов из БД и статусы всех лент реестра.
+    async def load_news(self, guest_id: UUID | None = None) -> NewsRead:
+        """Возвращает кандидатов, статусы лент и персональный порядок для сохранённого профиля.
 
         Кандидаты — до 20 свежих уникальных статей каждой ленты. Статус ленты
         информационный: статьи недоступных лент остаются в выдаче, а отсутствие
@@ -64,10 +73,57 @@ class NewsService:
         """
         feeds = await self._load_feeds()
         articles = await self._load_candidate_articles()
-        categories = await self._load_categories([article.id for article in articles])
-        return NewsRead(
+        article_ids = [article.id for article in articles]
+        categories = await self._load_categories(article_ids)
+        news = NewsRead(
             items=[self._to_item(article, categories.get(article.id, [])) for article in articles],
             feeds=feeds,
+            adaptation=NewsAdaptationRead(weights=[], ratings_count=0),
+        )
+        if guest_id is not None:
+            await self._apply_profile_personalization(news, guest_id, article_ids)
+        return news
+
+    async def _apply_profile_personalization(
+        self, news: NewsRead, guest_id: UUID, article_ids: list[UUID]
+    ) -> None:
+        """Загружает адаптацию сохранённого профиля и переставляет уже собранную выдачу."""
+        # Общая блокировка не даёт записи отметки или сбросу вклиниться между чтениями.
+        interests = await self.session.scalar(
+            select(Profile.interests).where(Profile.id == guest_id).with_for_update(read=True)
+        )
+        if interests is None:
+            return
+
+        rating_rows = await self.session.execute(
+            select(NewsRating.article_id, NewsRating.value).where(
+                NewsRating.profile_id == guest_id, NewsRating.article_id.in_(article_ids)
+            )
+        )
+        ratings = {article_id: NewsRatingValue(value) for article_id, value in rating_rows}
+        ratings_count_result = await self.session.execute(
+            select(func.count()).select_from(NewsRating).where(NewsRating.profile_id == guest_id)
+        )
+        ratings_count = ratings_count_result.scalar_one()
+        weight_rows = await self.session.execute(
+            select(NewsTopicWeight.topic, NewsTopicWeight.weight).where(
+                NewsTopicWeight.profile_id == guest_id, NewsTopicWeight.weight != 0
+            )
+        )
+        weights = {NewsTopic(topic): weight for topic, weight in weight_rows}
+
+        for item in news.items:
+            item.rating = ratings.get(item.id)
+        news.items = rank_news(
+            news.items, interests={NewsTopic(topic) for topic in interests}, weights=weights
+        )
+        news.adaptation = NewsAdaptationRead(
+            weights=[
+                NewsTopicWeightRead(topic=topic, weight=weights[topic])
+                for topic in NewsTopic
+                if topic in weights
+            ],
+            ratings_count=ratings_count,
         )
 
     @transactional
@@ -238,10 +294,13 @@ class NewsService:
             else [NewsTopic(topic) for topic in article.news_topics]
         )
         return NewsItem(
+            id=article.id,
             title=article.title,
             url=article.url,
             source=article.source,
             published_at=article.published_at,
             rss_categories=rss_categories,
             topics=topics,
+            rating=None,
+            reasons=[],
         )

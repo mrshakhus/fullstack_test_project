@@ -1,4 +1,5 @@
 from enum import StrEnum, auto
+from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict
 
@@ -26,13 +27,38 @@ class NewsRatingWrite(BaseModel):
     value: NewsRatingValue
 
 
+class NewsReasonKind(StrEnum):
+    PROFILE_INTEREST = auto()
+    POSITIVE_RATING = auto()
+    NEGATIVE_RATING = auto()
+
+
+class NewsReason(BaseModel):
+    kind: NewsReasonKind
+    topics: list[NewsTopic]
+    score: int
+
+
+class NewsTopicWeightRead(BaseModel):
+    topic: NewsTopic
+    weight: int
+
+
+class NewsAdaptationRead(BaseModel):
+    weights: list[NewsTopicWeightRead]
+    ratings_count: int
+
+
 class NewsItem(BaseModel):
+    id: UUID
     title: str
     url: str
     source: str
     published_at: AwareDatetime
     rss_categories: list[RssCategory]
     topics: list[NewsTopic] | None
+    rating: NewsRatingValue | None
+    reasons: list[NewsReason]
 
 
 class NewsFeed(BaseModel):
@@ -45,3 +71,4 @@ class NewsFeed(BaseModel):
 class NewsRead(BaseModel):
     items: list[NewsItem]
     feeds: list[NewsFeed]
+    adaptation: NewsAdaptationRead
