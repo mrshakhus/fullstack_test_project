@@ -163,12 +163,15 @@ test('гороскоп меняется по дате и только после
   const ariesText = await horoscope.innerText();
 
   expect(calls.filter((call) => call === 'GET /api/profile')).toHaveLength(1);
-  expect(calls.filter((call) => call.startsWith('GET /api/news'))).toEqual([newsCall]);
+  await expect.poll(() => calls.filter((call) => call.startsWith('GET /api/news')).length).toBe(3);
+  expect(calls.filter((call) => call.startsWith('GET /api/news'))).toEqual([newsCall, newsCall, newsCall]);
   await page.reload();
   await day.fill('2026-02-02');
   await expect(horoscope).toHaveText(ariesText, { useInnerText: true });
   expect(calls.filter((call) => call === 'GET /api/profile')).toHaveLength(2);
-  expect(calls.filter((call) => call.startsWith('GET /api/news'))).toEqual([newsCall, newsCall]);
+  await expect.poll(() => calls.filter((call) => call.startsWith('GET /api/news')).length).toBe(5);
+  expect(calls.filter((call) => call.startsWith('GET /api/news')))
+    .toEqual(Array.from({ length: 5 }, () => newsCall));
 });
 
 test('установка видна во время загрузки профиля и при её сбое', async ({ page }) => {

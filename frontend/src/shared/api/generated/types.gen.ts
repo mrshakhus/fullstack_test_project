@@ -92,6 +92,20 @@ export type HabitRead = {
 };
 
 /**
+ * NewsAdaptationRead
+ */
+export type NewsAdaptationRead = {
+    /**
+     * Weights
+     */
+    weights: Array<NewsTopicWeightRead>;
+    /**
+     * Ratings Count
+     */
+    ratings_count: number;
+};
+
+/**
  * NewsFeed
  */
 export type NewsFeed = {
@@ -111,6 +125,10 @@ export type NewsFeed = {
  * NewsItem
  */
 export type NewsItem = {
+    /**
+     * Id
+     */
+    id: string;
     /**
      * Title
      */
@@ -135,6 +153,27 @@ export type NewsItem = {
      * Topics
      */
     topics: Array<NewsTopic> | null;
+    rating: NewsRatingValue | null;
+    /**
+     * Reasons
+     */
+    reasons: Array<NewsReason>;
+};
+
+/**
+ * NewsRatingValue
+ *
+ * Допустимые отметки профиля об отношении к статье.
+ */
+export type NewsRatingValue = 'interesting' | 'not_interesting';
+
+/**
+ * NewsRatingWrite
+ *
+ * Тело запроса для сохранения отметки статьи.
+ */
+export type NewsRatingWrite = {
+    value: NewsRatingValue;
 };
 
 /**
@@ -149,7 +188,28 @@ export type NewsRead = {
      * Feeds
      */
     feeds: Array<NewsFeed>;
+    adaptation: NewsAdaptationRead;
 };
+
+/**
+ * NewsReason
+ */
+export type NewsReason = {
+    kind: NewsReasonKind;
+    /**
+     * Topics
+     */
+    topics: Array<NewsTopic>;
+    /**
+     * Score
+     */
+    score: number;
+};
+
+/**
+ * NewsReasonKind
+ */
+export type NewsReasonKind = 'profile_interest' | 'positive_rating' | 'negative_rating';
 
 /**
  * NewsTopic
@@ -157,6 +217,17 @@ export type NewsRead = {
  * Темы новостей и интересов пользователя.
  */
 export type NewsTopic = 'space_and_astronomy' | 'engineering_and_technology' | 'earth_and_environment' | 'physics_and_chemistry' | 'biology_and_evolution' | 'energy' | 'health_medicine_and_nutrition' | 'psychology_and_behavior' | 'history_and_archaeology' | 'education' | 'business_and_industry' | 'ai_and_computing';
+
+/**
+ * NewsTopicWeightRead
+ */
+export type NewsTopicWeightRead = {
+    topic: NewsTopic;
+    /**
+     * Weight
+     */
+    weight: number;
+};
 
 /**
  * ProfileRead
@@ -540,3 +611,122 @@ export type ListNewsApiNewsGetResponses = {
 };
 
 export type ListNewsApiNewsGetResponse = ListNewsApiNewsGetResponses[keyof ListNewsApiNewsGetResponses];
+
+export type RemoveRatingApiNewsArticleIdRatingDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Article Id
+         */
+        article_id: string;
+    };
+    query?: never;
+    url: '/api/news/{article_id}/rating';
+};
+
+export type RemoveRatingApiNewsArticleIdRatingDeleteErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Профиль или статья не найдены
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RemoveRatingApiNewsArticleIdRatingDeleteError = RemoveRatingApiNewsArticleIdRatingDeleteErrors[keyof RemoveRatingApiNewsArticleIdRatingDeleteErrors];
+
+export type RemoveRatingApiNewsArticleIdRatingDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveRatingApiNewsArticleIdRatingDeleteResponse = RemoveRatingApiNewsArticleIdRatingDeleteResponses[keyof RemoveRatingApiNewsArticleIdRatingDeleteResponses];
+
+export type RateArticleApiNewsArticleIdRatingPutData = {
+    body: NewsRatingWrite;
+    path: {
+        /**
+         * Article Id
+         */
+        article_id: string;
+    };
+    query?: never;
+    url: '/api/news/{article_id}/rating';
+};
+
+export type RateArticleApiNewsArticleIdRatingPutErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Профиль или статья не найдены
+     */
+    404: unknown;
+    /**
+     * Нельзя оценить статью без тем
+     */
+    409: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RateArticleApiNewsArticleIdRatingPutError = RateArticleApiNewsArticleIdRatingPutErrors[keyof RateArticleApiNewsArticleIdRatingPutErrors];
+
+export type RateArticleApiNewsArticleIdRatingPutResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RateArticleApiNewsArticleIdRatingPutResponse = RateArticleApiNewsArticleIdRatingPutResponses[keyof RateArticleApiNewsArticleIdRatingPutResponses];
+
+export type ResetAdaptationApiNewsAdaptationDeleteData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/news/adaptation';
+};
+
+export type ResetAdaptationApiNewsAdaptationDeleteErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Профиль не найден
+     */
+    404: unknown;
+};
+
+export type ResetAdaptationApiNewsAdaptationDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type ResetAdaptationApiNewsAdaptationDeleteResponse = ResetAdaptationApiNewsAdaptationDeleteResponses[keyof ResetAdaptationApiNewsAdaptationDeleteResponses];

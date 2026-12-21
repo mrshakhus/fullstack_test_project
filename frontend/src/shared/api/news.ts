@@ -1,15 +1,26 @@
 import type {
+  ListNewsApiNewsGetData,
+  NewsAdaptationRead,
   NewsFeed,
   NewsItem,
+  NewsRatingValue,
   NewsRead,
+  NewsReason,
   RssCategory,
+  ResetAdaptationApiNewsAdaptationDeleteData,
 } from './generated/types.gen';
 import { isNewsTopic } from '../lib/news-topics';
 import { apiRequest } from './request';
 
-const path = '/api/news';
+const path: ListNewsApiNewsGetData['url'] = '/api/news';
+const adaptationPath: ResetAdaptationApiNewsAdaptationDeleteData['url'] = '/api/news/adaptation';
 const maxCandidates = 120;
 const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function ratingPath(articleId: string): `/api/news/${string}/rating` {
+  return `${path}/${encodeURIComponent(articleId)}/rating`;
+}
 
 export type NewsResult =
   | { status: 'ready'; news: NewsRead }
@@ -28,6 +39,30 @@ function isRssCategory(value: unknown): value is RssCategory {
     || value === 'environment' || value === 'society';
 }
 
+function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && uuid.test(value);
+}
+
+function isNewsRatingValue(value: unknown): value is NewsRatingValue {
+  return value === 'interesting' || value === 'not_interesting';
+}
+
+function isNewsReason(value: unknown): value is NewsReason {
+  return isRecord(value)
+    && (value.kind === 'profile_interest' || value.kind === 'positive_rating' || value.kind === 'negative_rating')
+    && Array.isArray(value.topics) && value.topics.length > 0 && value.topics.every(isNewsTopic)
+    && typeof value.score === 'number' && Number.isInteger(value.score);
+}
+
+function isNewsAdaptation(value: unknown): value is NewsAdaptationRead {
+  return isRecord(value) && Array.isArray(value.weights)
+    && value.weights.every((weight) => isRecord(weight) && typeof weight.topic === 'string' && isNewsTopic(weight.topic)
+      && typeof weight.weight === 'number' && Number.isInteger(weight.weight)
+      && weight.weight >= -2 && weight.weight <= 2)
+    && typeof value.ratings_count === 'number' && Number.isInteger(value.ratings_count)
+    && value.ratings_count >= 0;
+}
+
 function isPublishedAt(value: unknown): value is string {
   if (typeof value !== 'string' || !timestamp.test(value) || !Number.isFinite(Date.parse(value))) {
     return false;
@@ -44,10 +79,12 @@ function isArticleUrl(value: unknown): value is string {
 }
 
 function isNewsItem(value: unknown): value is NewsItem {
-  return isRecord(value) && isText(value.title) && isText(value.source)
+  return isRecord(value) && isUuid(value.id) && isText(value.title) && isText(value.source)
     && isArticleUrl(value.url) && isPublishedAt(value.published_at)
     && Array.isArray(value.rss_categories) && value.rss_categories.every(isRssCategory)
-    && (value.topics === null || (Array.isArray(value.topics) && value.topics.every(isNewsTopic)));
+    && (value.topics === null || (Array.isArray(value.topics) && value.topics.every(isNewsTopic)))
+    && (value.rating === null || isNewsRatingValue(value.rating))
+    && Array.isArray(value.reasons) && value.reasons.every(isNewsReason);
 }
 
 function isNewsFeed(value: unknown): value is NewsFeed {
@@ -59,10 +96,10 @@ function isNewsFeed(value: unknown): value is NewsFeed {
 function isNewsRead(value: unknown): value is NewsRead {
   return isRecord(value) && Array.isArray(value.items) && value.items.length <= maxCandidates
     && value.items.every(isNewsItem) && Array.isArray(value.feeds) && value.feeds.length > 0
-    && value.feeds.every(isNewsFeed);
+    && value.feeds.every(isNewsFeed) && isNewsAdaptation(value.adaptation);
 }
 
-export async function getNews(signal: AbortSignal): Promise<NewsResult> {
+export async function getNews(signal?: AbortSignal): Promise<NewsResult> {
   const response = await apiRequest(path, { signal });
   if (response.status !== 200) {
     throw new Error(`News API returned HTTP ${response.status}`);
@@ -71,4 +108,29 @@ export async function getNews(signal: AbortSignal): Promise<NewsResult> {
   const news: unknown = await response.json();
   if (isNewsRead(news)) return { status: 'ready', news };
   throw new Error('Invalid news API response');
+}
+
+function expectNoContent(response: Response, action: string) {
+  if (response.status !== 204) {
+    throw new Error(`News ${action} returned HTTP ${response.status}`);
+  }
+}
+
+export async function rateNews(articleId: string, value: NewsRatingValue): Promise<void> {
+  const response = await apiRequest(ratingPath(articleId), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ value }),
+  });
+  expectNoContent(response, 'rating');
+}
+
+export async function removeNewsRating(articleId: string): Promise<void> {
+  const response = await apiRequest(ratingPath(articleId), { method: 'DELETE' });
+  expectNoContent(response, 'rating removal');
+}
+
+export async function resetNewsAdaptation(): Promise<void> {
+  const response = await apiRequest(adaptationPath, { method: 'DELETE' });
+  expectNoContent(response, 'adaptation reset');
 }

@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import type { NewsFeed, NewsTopic, RssCategory } from '../../shared/api/generated/types.gen';
-import { getNews, type NewsResult } from '../../shared/api/news';
+import type {
+  NewsFeed,
+  NewsItem,
+  NewsRatingValue,
+  NewsReasonKind,
+  RssCategory,
+} from '../../shared/api/generated/types.gen';
+import {
+  getNews,
+  rateNews,
+  removeNewsRating,
+  resetNewsAdaptation,
+  type NewsResult,
+} from '../../shared/api/news';
 import { newsTopicLabels } from '../../shared/lib/news-topics';
-import { rankNews } from './rankNews';
 import './news.css';
 
 const rssCategoryLabels: Record<RssCategory, string> = {
@@ -12,10 +23,16 @@ const rssCategoryLabels: Record<RssCategory, string> = {
   environment: 'Природа и экология',
   society: 'Общество и образование',
 };
+const reasonLabels: Record<NewsReasonKind, string> = {
+  profile_interest: 'По вашим интересам',
+  positive_rating: 'По отметкам «Интересно»',
+  negative_rating: 'По отметкам «Не интересно»',
+};
 const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' });
 const maxVisibleItems = 20;
 
 type NewsState = { status: 'loading' } | NewsResult;
+type NewsTileProps = { hasSavedProfile: boolean; reloadKey: number };
 
 function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
   if (feeds.length === 0) return null;
@@ -39,9 +56,12 @@ function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
   );
 }
 
-export function NewsTile({ savedInterests }: { savedInterests: readonly NewsTopic[] }) {
+export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
   const [state, setState] = useState<NewsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  const [pendingArticleId, setPendingArticleId] = useState<string | null>(null);
+  const [isResetPending, setIsResetPending] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -56,14 +76,68 @@ export function NewsTile({ savedInterests }: { savedInterests: readonly NewsTopi
       );
     });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, reloadKey]);
 
-  const visibleItems = state.status === 'ready'
-    ? rankNews(state.news.items, savedInterests).slice(0, maxVisibleItems)
-    : [];
-  const feeds = state.status === 'ready' ? state.news.feeds : [];
+  const news = state.status === 'ready' ? state.news : null;
+  const visibleItems = news ? news.items.slice(0, maxVisibleItems) : [];
+  const feeds = news?.feeds ?? [];
   const unavailable = feeds.filter((feed) => feed.status === 'unavailable');
   const hasAvailableFeed = feeds.some((feed) => feed.status === 'ok');
+  const adaptation = news?.adaptation;
+  const hasAdaptation = adaptation !== undefined
+    && (adaptation.weights.length > 0 || adaptation.ratings_count > 0);
+  const isUpdating = pendingArticleId !== null || isResetPending;
+
+  async function reloadAfterAction() {
+    const result = await getNews();
+    if (result.status !== 'ready') throw new Error('Invalid news API response');
+    setState(result);
+  }
+
+  async function handleRating(item: NewsItem, value: NewsRatingValue) {
+    if (isUpdating || !hasSavedProfile) return;
+    setPendingArticleId(item.id);
+    setActionError(null);
+    try {
+      try {
+        if (item.rating === value) await removeNewsRating(item.id);
+        else await rateNews(item.id, value);
+      } catch {
+        setActionError(item.rating === value
+          ? 'Не удалось снять отметку новости. Попробуйте ещё раз.'
+          : 'Не удалось сохранить отметку новости. Попробуйте ещё раз.');
+        return;
+      }
+      try {
+        await reloadAfterAction();
+      } catch {
+        setActionError('Отметка сохранена, но не удалось обновить новости.');
+      }
+    } finally {
+      setPendingArticleId(null);
+    }
+  }
+
+  async function handleReset() {
+    if (isUpdating || !hasSavedProfile) return;
+    setIsResetPending(true);
+    setActionError(null);
+    try {
+      try {
+        await resetNewsAdaptation();
+      } catch {
+        setActionError('Не удалось сбросить адаптацию новостей. Попробуйте ещё раз.');
+        return;
+      }
+      try {
+        await reloadAfterAction();
+      } catch {
+        setActionError('Адаптация сброшена, но не удалось обновить новости.');
+      }
+    } finally {
+      setIsResetPending(false);
+    }
+  }
 
   return (
     <section className="dashboard-tile dashboard-news" aria-labelledby="news-title">
@@ -83,34 +157,91 @@ export function NewsTile({ savedInterests }: { savedInterests: readonly NewsTopi
           <button type="button" className="dashboard-button news-retry" onClick={() => {
             heading.current?.focus();
             setState({ status: 'loading' });
+            setActionError(null);
             setAttempt((previous) => previous + 1);
           }}>
             Повторить
           </button>
         </>
       )}
+      {news && adaptation && hasAdaptation && (
+        <div className="news-adaptation">
+          <h3>Адаптация подборки</h3>
+          {adaptation.ratings_count > 0 && <p>Отметок: {adaptation.ratings_count}</p>}
+          {adaptation.weights.length > 0 && (
+            <ul aria-label="Веса тем новостей">
+              {adaptation.weights.map((weight) => (
+                <li key={weight.topic}>
+                  <span>{newsTopicLabels[weight.topic]}</span>
+                  <span>{weight.weight > 0 ? `+${weight.weight}` : weight.weight}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {hasSavedProfile && (
+            <button
+              type="button"
+              className="dashboard-button news-reset"
+              disabled={isUpdating}
+              onClick={() => void handleReset()}
+            >
+              {isResetPending ? 'Сбрасываем…' : 'Сбросить адаптацию'}
+            </button>
+          )}
+        </div>
+      )}
+      {actionError && <p className="dashboard-error" role="alert">{actionError}</p>}
       {visibleItems.length > 0 && (
         <ol className="news-list" role="list" aria-label="Статьи">
-          {visibleItems.map(({ item, matchedTopics }) => (
-            <li className="news-card" key={item.url}>
-              {item.rss_categories.length > 0 && (
-                <p className="news-topics">
-                  {[...new Set(item.rss_categories)].map((topic) => <span key={topic}>{rssCategoryLabels[topic]}</span>)}
+          {visibleItems.map((item) => {
+            const canRate = hasSavedProfile && (item.topics?.length ?? 0) > 0;
+            return (
+              <li className="news-card" key={item.id}>
+                {item.rss_categories.length > 0 && (
+                  <p className="news-topics">
+                    {[...new Set(item.rss_categories)].map((topic) => <span key={topic}>{rssCategoryLabels[topic]}</span>)}
+                  </p>
+                )}
+                <h3 className="news-title">
+                  <a className="news-headline" href={item.url} lang="en">{item.title}</a>
+                </h3>
+                {item.reasons.map((reason) => (
+                  <p className="news-reason" key={reason.kind}>
+                    {reasonLabels[reason.kind]}: {reason.topics.map((topic) => newsTopicLabels[topic]).join(', ')}
+                  </p>
+                ))}
+                {canRate && (
+                  <div className="news-rating-actions">
+                    <button
+                      type="button"
+                      className="dashboard-button news-rating-button"
+                      aria-label={`Отметить как интересную: ${item.title}`}
+                      aria-pressed={item.rating === 'interesting'}
+                      disabled={isUpdating}
+                      onClick={() => void handleRating(item, 'interesting')}
+                    >
+                      Интересно
+                    </button>
+                    <button
+                      type="button"
+                      className="dashboard-button news-rating-button"
+                      aria-label={`Отметить как неинтересную: ${item.title}`}
+                      aria-pressed={item.rating === 'not_interesting'}
+                      disabled={isUpdating}
+                      onClick={() => void handleRating(item, 'not_interesting')}
+                    >
+                      Не интересно
+                    </button>
+                  </div>
+                )}
+                <p className="news-meta">
+                  <span>{item.source}</span>
+                  {' · '}
+                  <time dateTime={item.published_at}>{dateFormatter.format(new Date(item.published_at))}</time>
                 </p>
-              )}
-              <h3 className="news-title">
-                <a className="news-headline" href={item.url} lang="en">{item.title}</a>
-              </h3>
-              {matchedTopics.length > 0 && (
-                <p className="news-reason">По вашим интересам: {matchedTopics.map((topic) => newsTopicLabels[topic]).join(', ')}</p>
-              )}
-              <p className="news-meta">
-                <span>{item.source}</span>
-                {' · '}
-                <time dateTime={item.published_at}>{dateFormatter.format(new Date(item.published_at))}</time>
-              </p>
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       )}
     </section>

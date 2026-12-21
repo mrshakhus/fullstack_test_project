@@ -61,7 +61,8 @@ test('после ошибки сохранения черновик остаёт
   await expect(profile.getByRole('alert')).toHaveCount(0);
   await expect(summary.getByText('26', { exact: true })).toBeVisible();
   await expect(summary.getByText('Телец', { exact: true })).toBeVisible();
-  expect(calls.filter((call) => call === newsCall)).toEqual([newsCall]);
+  await expect.poll(() => calls.filter((call) => call === newsCall).length).toBe(2);
+  expect(calls.filter((call) => call === newsCall)).toEqual([newsCall, newsCall]);
   expect(calls.filter((call) => call === 'GET /api/habits')).toEqual(['GET /api/habits']);
   expect(calls.filter((call) => call !== 'GET /api/habits' && call !== newsCall)).toEqual([
     'POST /api/guest-session',

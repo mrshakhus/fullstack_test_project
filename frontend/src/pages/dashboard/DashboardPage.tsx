@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { DailyTile } from '../../features/daily/DailyTile';
 import { DiceTile } from '../../features/dice/DiceTile';
 import { HabitsTile } from '../../features/habits/HabitsTile';
@@ -16,6 +16,12 @@ export function DashboardPage() {
   const [session, setSession] = useState<SessionState>('loading');
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [savedProfile, setSavedProfile] = useState<SavedProfileState>({ kind: 'loading' });
+  const [newsReloadKey, setNewsReloadKey] = useState(0);
+
+  const handleSavedProfileChange = useCallback((state: SavedProfileState) => {
+    setSavedProfile(state);
+    if (state.kind === 'ready') setNewsReloadKey((key) => key + 1);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -49,7 +55,7 @@ export function DashboardPage() {
       )}
 
       <div className="dashboard-grid">
-        {session === 'ready' && <ProfileTile onSavedProfileChange={setSavedProfile} />}
+        {session === 'ready' && <ProfileTile onSavedProfileChange={handleSavedProfileChange} />}
 
         <section className="dashboard-tile" aria-labelledby="calendar-title">
           <h2 id="calendar-title">Календарь</h2>
@@ -74,7 +80,7 @@ export function DashboardPage() {
           <DiceTile selectedDate={selectedDate} />
           <TarotTile selectedDate={selectedDate} />
         </div>
-        <NewsTile savedInterests={savedProfile.kind === 'ready' ? savedProfile.interests : []} />
+        <NewsTile hasSavedProfile={savedProfile.kind === 'ready'} reloadKey={newsReloadKey} />
       </div>
     </main>
   );

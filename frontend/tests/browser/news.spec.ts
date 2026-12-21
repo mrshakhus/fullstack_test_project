@@ -2,36 +2,52 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import type { NewsItem, NewsRead, ProfileRead, ProfileWrite } from '../../src/shared/api/generated/types.gen';
 import { emptyNews, newsPath } from './news-fixtures';
 
+function newsId(index: number): string {
+  return `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
+}
+
 const first: NewsItem = {
+  id: newsId(1),
   title: 'What scientists learned about the ocean and the life it supports',
   url: 'https://www.sciencedaily.com/releases/2026/03/first.htm',
   source: 'Science Daily',
   published_at: '2026-03-02T00:30:00Z',
   rss_categories: ['science', 'health'],
   topics: ['biology_and_evolution', 'health_medicine_and_nutrition'],
+  rating: null,
+  reasons: [],
 };
 const second: NewsItem = {
+  id: newsId(2),
   title: 'A new instrument for space exploration',
   url: 'https://www.nasa.gov/technology/second/',
   source: 'NASA',
   published_at: '2026-03-01T22:00:00Z',
   rss_categories: ['technology'],
   topics: ['space_and_astronomy'],
+  rating: null,
+  reasons: [],
 };
 const layoutItems: NewsItem[] = [first, second, {
+  id: newsId(3),
   title: 'What a new study found about urban trees',
   url: 'https://www.sciencedaily.com/releases/2026/03/third.htm',
   source: 'Science Daily',
   published_at: '2026-03-01T20:00:00Z',
   rss_categories: ['science'],
   topics: [],
+  rating: null,
+  reasons: [],
 }, {
+  id: newsId(4),
   title: 'A new look at daily movement and sleep',
   url: 'https://www.sciencedaily.com/releases/2026/03/fourth.htm',
   source: 'Science Daily',
   published_at: '2026-03-01T16:00:00Z',
   rss_categories: ['health'],
   topics: ['health_medicine_and_nutrition'],
+  rating: null,
+  reasons: [],
 }];
 const partialFeeds: NewsRead['feeds'] = emptyNews.feeds.map((feed) => (
   feed.id === 'nasa-technology' ? { ...feed, status: 'unavailable' } : feed
@@ -56,11 +72,20 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
   sessionStatus?: number;
   sessionGate?: Promise<void>;
   profile?: (route: Route) => Promise<void>;
+  newsAction?: (route: Route) => Promise<void>;
 } = {}) {
   const newsRequests: string[] = [];
   await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
+    const isRatingAction = /^\/api\/news\/[^/]+\/rating$/.test(pathname)
+      && (request.method() === 'PUT' || request.method() === 'DELETE');
+    const isResetAction = pathname === '/api/news/adaptation' && request.method() === 'DELETE';
+    if (isRatingAction || isResetAction) {
+      if (options.newsAction) await options.newsAction(route);
+      else await route.abort();
+      return;
+    }
     switch (`${request.method()} ${pathname}`) {
       case 'GET /api/news':
         newsRequests.push(pathname + search);
@@ -212,15 +237,22 @@ test('новости загружаются до ответа гостевой �
   expect(requests).toEqual([newsPath]);
 });
 
-test('новости меняют порядок только по сохранённым интересам, в том числе после перезагрузки', async ({ page }) => {
+test('серверный порядок новостей меняется после сохранения профиля, в том числе после перезагрузки', async ({ page }) => {
   const scienceDailyItems = Array.from({ length: 25 }, (_, index): NewsItem => ({
+    id: newsId(100 + index),
     title: `Science Daily article ${index + 1}`,
     url: `https://www.sciencedaily.com/releases/2026/03/article-${index + 1}.htm`,
     source: 'Science Daily',
     published_at: new Date(Date.parse(first.published_at) - index * 60_000).toISOString(),
     rss_categories: [index % 2 === 0 ? 'science' : 'health'],
     topics: null,
+    rating: null,
+    reasons: [],
   }));
+  const rankedSecond: NewsItem = {
+    ...second,
+    reasons: [{ kind: 'profile_interest', topics: ['space_and_astronomy'], score: 2 }],
+  };
   const draft: ProfileWrite = { birth_date: '2000-05-01', interests: ['space_and_astronomy'] };
   const savedProfile: ProfileRead = { ...draft, age: 25, zodiac_sign: 'taurus' };
   const saveResponse = pauseResponse();
@@ -229,7 +261,8 @@ test('новости меняют порядок только по сохран�
   let saved = false;
   let profileLoads = 0;
   const requests = await stubApi(page, (route) => route.fulfill({ json: {
-    ...emptyNews, items: [...scienceDailyItems, second],
+    ...emptyNews,
+    items: saved ? [rankedSecond, ...scienceDailyItems] : [...scienceDailyItems, second],
   } satisfies NewsRead }), {
     profile: async (route) => {
       if (route.request().method() === 'GET') {
@@ -267,6 +300,7 @@ test('новости меняют порядок только по сохран�
   await space.check();
   await expect(links).toHaveText(freshTitles);
   await expect(explanation).toHaveCount(0);
+  expect(requests).toEqual([newsPath]);
 
   await save.click();
   await expect(profile.getByRole('status')).toHaveText('Сохранение профиля…');
@@ -275,7 +309,7 @@ test('новости меняют порядок только по сохран�
   await expect(profile.getByRole('status')).toHaveText('Профиль сохранён.');
   await expect(links).toHaveText(rankedTitles);
   await expect(explanation).toBeVisible();
-  expect(requests).toEqual([newsPath]);
+  expect(requests).toEqual([newsPath, newsPath]);
 
   await space.uncheck();
   await save.click();
@@ -284,32 +318,42 @@ test('новости меняют порядок только по сохран�
   await expect(links).toHaveText(rankedTitles);
   await expect(explanation).toBeVisible();
   expect(saveBodies).toEqual([draft, { ...draft, interests: [] }]);
-  expect(requests).toEqual([newsPath]);
+  expect(requests).toEqual([newsPath, newsPath]);
   expect(profileLoads).toBe(1);
 
   await page.reload();
   await expect(profile.getByRole('status')).toHaveText('Загружаем профиль…');
-  await expect(links).toHaveText(freshTitles);
-  await expect(explanation).toHaveCount(0);
+  await expect(links).toHaveText(rankedTitles);
+  await expect(explanation).toBeVisible();
   profileAfterReload.release();
   await expect(space).toBeChecked();
   await expect(links).toHaveText(rankedTitles);
   await expect(explanation).toBeVisible();
-  expect(requests).toEqual([newsPath, newsPath]);
+  await expect.poll(() => requests.length).toBe(4);
   expect(profileLoads).toBe(2);
 });
 
-test('каждая совпавшая тема учитывается один раз, остальные темы остаются видимыми', async ({ page }) => {
+test('порядок и причины из API сохраняются, остальные темы остаются видимыми', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 });
   const repeatedTopic: NewsItem = {
     ...layoutItems[2],
     published_at: '2026-03-03T00:00:00Z',
     topics: ['physics_and_chemistry', 'physics_and_chemistry'],
+    reasons: [{ kind: 'profile_interest', topics: ['physics_and_chemistry'], score: 2 }],
   };
   const multiTopic: NewsItem = {
     ...first,
     rss_categories: ['science', 'health', 'technology'],
     topics: ['physics_and_chemistry', 'health_medicine_and_nutrition', 'engineering_and_technology'],
+    reasons: [{
+      kind: 'profile_interest',
+      topics: ['physics_and_chemistry', 'health_medicine_and_nutrition'],
+      score: 4,
+    }],
+  };
+  const healthTopic: NewsItem = {
+    ...layoutItems[3],
+    reasons: [{ kind: 'profile_interest', topics: ['health_medicine_and_nutrition'], score: 2 }],
   };
   const profile: ProfileRead = {
     birth_date: '2000-05-01',
@@ -318,7 +362,7 @@ test('каждая совпавшая тема учитывается один �
     zodiac_sign: 'taurus',
   };
   await stubApi(page, (route) => route.fulfill({ json: {
-    ...emptyNews, items: [repeatedTopic, multiTopic, second, layoutItems[3]],
+    ...emptyNews, items: [multiTopic, repeatedTopic, healthTopic, second],
   } satisfies NewsRead }), { profile: (route) => route.fulfill({ json: profile }) });
 
   await page.goto('/');
@@ -337,9 +381,160 @@ test('каждая совпавшая тема учитывается один �
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-const fullCandidateSet = emptyNews.feeds.flatMap(({ id, source, rss_category }) => (
+test('отметка уходит в API, а порядок и состояние берутся из повторной выдачи', async ({ page }) => {
+  const newer: NewsItem = { ...second, published_at: '2026-03-03T00:00:00Z' };
+  const older: NewsItem = { ...first };
+  const ratedNewer: NewsItem = {
+    ...newer,
+    rating: 'not_interesting',
+    reasons: [{ kind: 'negative_rating', topics: ['space_and_astronomy'], score: -1 }],
+  };
+  const profile: ProfileRead = {
+    birth_date: '2000-05-01',
+    interests: [],
+    age: 25,
+    zodiac_sign: 'taurus',
+  };
+  let rated = false;
+  let removed = false;
+  let failNextRating = false;
+  const actions: { method: string; pathname: string; body: unknown }[] = [];
+  const requests = await stubApi(page, async (route) => {
+    const items = removed ? [newer, older] : rated ? [older, ratedNewer] : [newer, older];
+    const adaptation = rated && !removed
+      ? { weights: [{ topic: 'space_and_astronomy' as const, weight: -1 }], ratings_count: 1 }
+      : emptyNews.adaptation;
+    await route.fulfill({ json: { ...emptyNews, items, adaptation } });
+  }, {
+    profile: (route) => route.fulfill({ json: profile }),
+    newsAction: async (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      actions.push({
+        method: request.method(),
+        pathname,
+        body: request.postData() ? request.postDataJSON() : null,
+      });
+      if (request.method() === 'PUT' && failNextRating) {
+        failNextRating = false;
+        await route.fulfill({ status: 500 });
+      } else if (request.method() === 'PUT') {
+        rated = true;
+        await route.fulfill({ status: 204 });
+      } else {
+        removed = true;
+        await route.fulfill({ status: 204 });
+      }
+    },
+  });
+
+  await page.goto('/');
+  const tile = page.getByRole('region', { name: 'Новости' });
+  const stories = tile.getByRole('list', { name: 'Статьи' });
+  const links = stories.getByRole('link');
+  const cards = stories.getByRole('listitem');
+  await expect(links).toHaveText([newer.title, older.title]);
+  await expect.poll(() => requests.length).toBe(2);
+
+  const notInteresting = cards.first().getByRole('button', { name: /Отметить как неинтересную/ });
+  await expect(notInteresting).toHaveAttribute('aria-pressed', 'false');
+  await notInteresting.click();
+  await expect(links).toHaveText([older.title, newer.title]);
+  const ratedCard = cards.nth(1);
+  await expect(ratedCard.getByRole('button', { name: /Отметить как неинтересную/ }))
+    .toHaveAttribute('aria-pressed', 'true');
+  await expect(ratedCard.getByText('По отметкам «Не интересно»: Космос и астрономия', { exact: true }))
+    .toBeVisible();
+  await expect(tile.getByText('Отметок: 1', { exact: true })).toBeVisible();
+  await expect(tile.getByRole('list', { name: 'Веса тем новостей' }).getByText('-1', { exact: true }))
+    .toBeVisible();
+
+  await ratedCard.getByRole('button', { name: /Отметить как неинтересную/ }).click();
+  await expect(links).toHaveText([newer.title, older.title]);
+  await expect(cards.first().getByRole('button', { name: /Отметить как неинтересную/ }))
+    .toHaveAttribute('aria-pressed', 'false');
+  await expect(tile.getByRole('button', { name: 'Сбросить адаптацию' })).toHaveCount(0);
+
+  failNextRating = true;
+  await cards.first().getByRole('button', { name: /Отметить как интересную/ }).click();
+  await expect(tile.getByRole('alert')).toHaveText('Не удалось сохранить отметку новости. Попробуйте ещё раз.');
+  await expect(cards.first().getByRole('button', { name: /Отметить как интересную/ }))
+    .toHaveAttribute('aria-pressed', 'false');
+  expect(actions).toEqual([
+    { method: 'PUT', pathname: `/api/news/${newer.id}/rating`, body: { value: 'not_interesting' } },
+    { method: 'DELETE', pathname: `/api/news/${newer.id}/rating`, body: null },
+    { method: 'PUT', pathname: `/api/news/${newer.id}/rating`, body: { value: 'interesting' } },
+  ]);
+});
+
+test('сброс адаптации очищает сводку, но сохраняет серверные причины по интересам', async ({ page }) => {
+  const ratedSpace: NewsItem = {
+    ...second,
+    rating: 'interesting',
+    reasons: [
+      { kind: 'profile_interest', topics: ['space_and_astronomy'], score: 2 },
+      { kind: 'positive_rating', topics: ['space_and_astronomy'], score: 1 },
+    ],
+  };
+  const interestOnly: NewsItem = {
+    ...second,
+    reasons: [{ kind: 'profile_interest', topics: ['space_and_astronomy'], score: 2 }],
+  };
+  const profile: ProfileRead = {
+    birth_date: '2000-05-01',
+    interests: ['space_and_astronomy'],
+    age: 25,
+    zodiac_sign: 'taurus',
+  };
+  let resetDone = false;
+  const actions: { method: string; pathname: string }[] = [];
+  const requests = await stubApi(page, async (route) => {
+    const items = resetDone ? [interestOnly, first] : [ratedSpace, first];
+    const adaptation = resetDone
+      ? emptyNews.adaptation
+      : { weights: [{ topic: 'space_and_astronomy' as const, weight: 1 }], ratings_count: 1 };
+    await route.fulfill({ json: { ...emptyNews, items, adaptation } });
+  }, {
+    profile: (route) => route.fulfill({ json: profile }),
+    newsAction: async (route) => {
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      actions.push({ method: request.method(), pathname });
+      if (request.method() === 'DELETE' && pathname === '/api/news/adaptation') {
+        resetDone = true;
+        await route.fulfill({ status: 204 });
+      } else {
+        await route.abort();
+      }
+    },
+  });
+
+  await page.goto('/');
+  const tile = page.getByRole('region', { name: 'Новости' });
+  const stories = tile.getByRole('list', { name: 'Статьи' });
+  await expect(stories.getByRole('link')).toHaveText([second.title, first.title]);
+  await expect.poll(() => requests.length).toBe(2);
+  await expect(tile.getByText('Отметок: 1', { exact: true })).toBeVisible();
+  await expect(tile.getByRole('list', { name: 'Веса тем новостей' }).getByText('+1', { exact: true }))
+    .toBeVisible();
+
+  await tile.getByRole('button', { name: 'Сбросить адаптацию' }).click();
+
+  await expect(tile.getByRole('button', { name: 'Сбросить адаптацию' })).toHaveCount(0);
+  await expect(tile.getByText('Адаптация подборки', { exact: true })).toHaveCount(0);
+  await expect(stories.getByRole('listitem').first().getByText(
+    'По вашим интересам: Космос и астрономия',
+    { exact: true },
+  )).toBeVisible();
+  await expect(stories.getByRole('listitem').first().getByRole('button', { name: /Отметить как интересную/ }))
+    .toHaveAttribute('aria-pressed', 'false');
+  expect(actions).toEqual([{ method: 'DELETE', pathname: '/api/news/adaptation' }]);
+});
+
+const fullCandidateSet = emptyNews.feeds.flatMap(({ id, source, rss_category }, feedIndex) => (
   Array.from({ length: 20 }, (_, index): NewsItem => ({
     ...first,
+    id: newsId(200 + feedIndex * 20 + index),
     title: `${source} ${rss_category} article ${index + 1}`,
     url: new URL(`${id}-${index + 1}`, source === 'NASA' ? second.url : first.url).href,
     source,
@@ -423,7 +618,7 @@ const successfulResponses: SuccessfulResponse[] = [
 
 for (const { label, items, feeds, message, warning, unavailableList } of successfulResponses) {
   test(`ответ 200: ${label}`, async ({ page }) => {
-    await stubApi(page, (route) => route.fulfill({ json: { items, feeds } satisfies NewsRead }));
+    await stubApi(page, (route) => route.fulfill({ json: { ...emptyNews, items, feeds } satisfies NewsRead }));
     await page.goto('/');
     const tile = page.getByRole('region', { name: 'Новости' });
     if (message) await expect(tile.getByRole('status')).toContainText(message);
@@ -486,11 +681,14 @@ const failures: { label: string; respond: (route: Route) => Promise<void> }[] = 
   { label: 'нет поля topics', respond: (route) => route.fulfill({ json: {
     ...emptyNews,
     items: [{
+      id: first.id,
       title: first.title,
       url: first.url,
       source: first.source,
       published_at: first.published_at,
       rss_categories: first.rss_categories,
+      rating: first.rating,
+      reasons: first.reasons,
     }],
   } }) },
   { label: 'больше 120 кандидатов', respond: (route) => route.fulfill({ json: {

@@ -4,6 +4,7 @@ export const newsPath = '/api/news';
 
 export const emptyNews: NewsRead = {
   items: [],
+  adaptation: { weights: [], ratings_count: 0 },
   feeds: [
     { id: 'sciencedaily-science', source: 'Science Daily', rss_category: 'science', status: 'ok' },
     { id: 'sciencedaily-health', source: 'Science Daily', rss_category: 'health', status: 'ok' },
