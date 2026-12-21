@@ -117,7 +117,7 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
 
 test.use({ timezoneId: 'America/Los_Angeles' });
 
-for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
+for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
   test(`карточки, ссылки и клавиатура: ${columns} колонок на ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     const requests = await stubApi(page, (route) => route.fulfill({ json: {

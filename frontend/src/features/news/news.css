@@ -17,12 +17,6 @@
   }
 }
 
-@container news (min-width: 56rem) {
-  .news-list {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 .news-card {
   position: relative;
   display: flex;
