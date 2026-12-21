@@ -311,7 +311,7 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                     <button
                       ref={(element) => { if (isMenuOpen) menuTriggerRef.current = element; }}
                       type="button"
-                      className="news-card-menu-button"
+                      className="news-card-menu-button news-dots-button"
                       aria-haspopup="menu"
                       aria-expanded={isMenuOpen}
                       aria-label={`Ещё действия: ${item.title}`}
