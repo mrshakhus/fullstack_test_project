@@ -288,10 +288,6 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                             setOpenInfoArticleId(item.id);
                             setOpenMenuArticleId(null);
                           }}
-                          onFocus={() => {
-                            setOpenInfoArticleId(item.id);
-                            setOpenMenuArticleId(null);
-                          }}
                           onClick={() => {
                             if (pinnedInfoArticleId === item.id) {
                               setPinnedInfoArticleId(null);
@@ -342,9 +338,14 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                     {item.reasons.length > 0 && isInfoOpen && (
                       <div className="news-info-popover" role="note" aria-label={`Причины подбора: ${item.title}`}>
                         {item.reasons.map((reason) => (
-                          <p key={reason.kind}>
-                            {reasonLabels[reason.kind]}: {reason.topics.map((topic) => newsTopicLabels[topic]).join(', ')}
-                          </p>
+                          <div className="news-info-group" key={reason.kind}>
+                            <p className="news-info-group-title">{reasonLabels[reason.kind]}:</p>
+                            <ul className="news-info-topics">
+                              {reason.topics.map((topic) => (
+                                <li key={topic}>{newsTopicLabels[topic]}</li>
+                              ))}
+                            </ul>
+                          </div>
                         ))}
                       </div>
                     )}

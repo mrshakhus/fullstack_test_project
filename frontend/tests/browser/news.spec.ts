@@ -293,7 +293,7 @@ test('серверный порядок новостей меняется пос
   const save = profile.getByRole('button', { name: 'Сохранить профиль' });
   const freshTitles = scienceDailyItems.slice(0, 20).map((item) => item.title);
   const rankedTitles = [second.title, ...freshTitles.slice(0, 19)];
-  const explanation = tile.getByText('По вашим интересам: Космос и астрономия', { exact: true });
+  const explanation = tile.getByRole('note', { name: /Причины подбора/ }).getByText('Космос и астрономия', { exact: true });
 
   await expect(links).toHaveText(freshTitles);
   await profile.getByLabel('Дата рождения').fill(draft.birth_date);
@@ -374,14 +374,15 @@ test('порядок и причины из API сохраняются, оста
   await expect(stories.getByRole('link')).toHaveText([multiTopic.title, repeatedTopic.title, layoutItems[3].title, second.title]);
   const firstCard = stories.getByRole('listitem').first();
   await firstCard.getByRole('button', { name: /Подробнее о подборе/ }).hover();
-  await expect(firstCard.getByText(
-    'По вашим интересам: Физика и химия, Здоровье, медицина и питание',
-    { exact: true },
-  )).toBeVisible();
+  const firstCardReasons = firstCard.getByRole('note', { name: /Причины подбора/ });
+  await expect(firstCardReasons.getByText('По вашим интересам:', { exact: true })).toBeVisible();
+  await expect(firstCardReasons.getByText('Физика и химия', { exact: true })).toBeVisible();
+  await expect(firstCardReasons.getByText('Здоровье, медицина и питание', { exact: true })).toBeVisible();
   await expect(firstCard.getByText('Инженерия и технологии', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await stories.getByRole('listitem').nth(1).getByRole('button', { name: /Подробнее о подборе/ }).hover();
-  await expect(stories.getByRole('listitem').nth(1).getByText(
-    'По вашим интересам: Физика и химия',
+  await expect(stories.getByRole('listitem').nth(1).getByRole('note', { name: /Причины подбора/ }).getByText(
+    'Физика и химия',
     { exact: true },
   )).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
@@ -464,8 +465,9 @@ test('отметка уходит в API, а порядок и состояни�
   await expect(ratedCard.getByRole('menuitemradio', { name: /Отметить как неинтересную/ }))
     .toHaveAttribute('aria-checked', 'true');
   await ratedCard.getByRole('button', { name: /Подробнее о подборе/ }).hover();
-  await expect(ratedCard.getByText('По отметкам «Не интересно»: Космос и астрономия', { exact: true }))
-    .toBeVisible();
+  const ratedReasons = ratedCard.getByRole('note', { name: /Причины подбора/ });
+  await expect(ratedReasons.getByText('По отметкам «Не интересно»:', { exact: true })).toBeVisible();
+  await expect(ratedReasons.getByText('Космос и астрономия', { exact: true })).toBeVisible();
   await expect(tile.getByText('Отметок: 1', { exact: true })).toBeVisible();
   await expect(tile.getByRole('list', { name: 'Веса тем новостей' }).getByText('-1', { exact: true }))
     .toBeVisible();
@@ -549,10 +551,9 @@ test('сброс адаптации очищает сводку, но сохра
   await expect(tile.getByRole('button', { name: 'Сбросить адаптацию' })).toHaveCount(0);
   await expect(tile.getByText('Адаптация подборки', { exact: true })).toHaveCount(0);
   await stories.getByRole('listitem').first().getByRole('button', { name: /Подробнее о подборе/ }).hover();
-  await expect(stories.getByRole('listitem').first().getByText(
-    'По вашим интересам: Космос и астрономия',
-    { exact: true },
-  )).toBeVisible();
+  const resetReasons = stories.getByRole('listitem').first().getByRole('note', { name: /Причины подбора/ });
+  await expect(resetReasons.getByText('По вашим интересам:', { exact: true })).toBeVisible();
+  await expect(resetReasons.getByText('Космос и астрономия', { exact: true })).toBeVisible();
   const firstCard = stories.getByRole('listitem').first();
   await firstCard.getByRole('button', { name: /Ещё действия/ }).click();
   await expect(firstCard.getByRole('menuitemradio', { name: /Отметить как интересную/ }))
