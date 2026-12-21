@@ -258,6 +258,95 @@ async def test_parallel_ratings_for_one_profile_are_serialized(
     assert await _read_weights(session_factory, guest_id) == {NewsTopic.ENERGY: 1}
 
 
+async def test_removing_rating_recalculates_weights_from_remaining_ratings(
+    new_client: OpenClient,
+    issued_guest_ids: list[UUID],
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Снятие отметки после насыщения точно пересчитывает веса и идемпотентно."""
+    client = await new_client()
+    await _start_profile(client)
+    (guest_id,) = issued_guest_ids
+    first = await _store_article(
+        session_factory, article_urls, topics=[NewsTopic.ENERGY, NewsTopic.EDUCATION]
+    )
+    second = await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+    third = await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+    for article_id in (first, second, third):
+        response = await client.put(
+            _rating_path(article_id),
+            json={"value": NewsRatingValue.INTERESTING},
+            headers={"Origin": _ORIGIN},
+        )
+        assert response.status_code == 204
+    assert await _read_weights(session_factory, guest_id) == {
+        NewsTopic.ENERGY: 2,
+        NewsTopic.EDUCATION: 1,
+    }
+
+    removed = await client.delete(_rating_path(third), headers={"Origin": _ORIGIN})
+    assert removed.status_code == 204
+    assert removed.content == b""
+    assert removed.headers["cache-control"] == "no-store"
+    ratings = await _read_ratings(session_factory)
+    assert set(ratings) == {(guest_id, first), (guest_id, second)}
+    # Остаются две отметки по energy: вес остаётся 2, а не 1 от вычитания из насыщенного.
+    assert await _read_weights(session_factory, guest_id) == {
+        NewsTopic.ENERGY: 2,
+        NewsTopic.EDUCATION: 1,
+    }
+
+    repeated = await client.delete(_rating_path(third), headers={"Origin": _ORIGIN})
+    assert repeated.status_code == 204
+    assert set(await _read_ratings(session_factory)) == {(guest_id, first), (guest_id, second)}
+    assert await _read_weights(session_factory, guest_id) == {
+        NewsTopic.ENERGY: 2,
+        NewsTopic.EDUCATION: 1,
+    }
+
+    removed_second = await client.delete(_rating_path(second), headers={"Origin": _ORIGIN})
+    assert removed_second.status_code == 204
+    assert await _read_weights(session_factory, guest_id) == {
+        NewsTopic.ENERGY: 1,
+        NewsTopic.EDUCATION: 1,
+    }
+
+    removed_first = await client.delete(_rating_path(first), headers={"Origin": _ORIGIN})
+    assert removed_first.status_code == 204
+    assert await _read_ratings(session_factory) == {}
+    assert await _read_weights(session_factory, guest_id) == {}
+
+
+async def test_removing_rating_affects_only_own_profile(
+    new_client: OpenClient,
+    issued_guest_ids: list[UUID],
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Снятие отметки одним профилем не меняет отметки и веса другого профиля."""
+    owner = await new_client()
+    other = await new_client()
+    await _start_profile(owner)
+    owner_id = issued_guest_ids[-1]
+    await _start_profile(other)
+    other_id = issued_guest_ids[-1]
+    article_id = await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+    path = _rating_path(article_id)
+    for client in (owner, other):
+        rated = await client.put(
+            path, json={"value": NewsRatingValue.INTERESTING}, headers={"Origin": _ORIGIN}
+        )
+        assert rated.status_code == 204
+
+    removed = await owner.delete(path, headers={"Origin": _ORIGIN})
+
+    assert removed.status_code == 204
+    assert set(await _read_ratings(session_factory)) == {(other_id, article_id)}
+    assert await _read_weights(session_factory, owner_id) == {}
+    assert await _read_weights(session_factory, other_id) == {NewsTopic.ENERGY: 1}
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -357,6 +446,88 @@ async def test_rating_requires_saved_profile(
     assert await _read_ratings(session_factory) == {}
 
 
+async def test_removing_rating_requires_guest_session(
+    new_client: OpenClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Без гостевой cookie снятие отметки отклоняется с 401 и ничего не меняет."""
+    client = await new_client()
+    article_id = await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+
+    response = await client.delete(_rating_path(article_id), headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Требуется гостевая сессия"}
+    assert response.headers["www-authenticate"] == "GuestSession"
+    assert response.headers["cache-control"] == "no-store"
+    assert await _read_ratings(session_factory) == {}
+
+
+async def test_removing_rating_rejects_cross_origin_write_without_changes(
+    new_client: OpenClient,
+    issued_guest_ids: list[UUID],
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Чужой Origin даёт 403 и не удаляет существующую отметку или веса."""
+    client = await new_client()
+    await _start_profile(client)
+    (guest_id,) = issued_guest_ids
+    article_id = await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+    path = _rating_path(article_id)
+    rated = await client.put(
+        path, json={"value": NewsRatingValue.INTERESTING}, headers={"Origin": _ORIGIN}
+    )
+    assert rated.status_code == 204
+
+    response = await client.delete(path, headers={"Origin": "https://other.example"})
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Недопустимый источник запроса"}
+    assert response.headers["cache-control"] == "no-store"
+    assert set(await _read_ratings(session_factory)) == {(guest_id, article_id)}
+    assert await _read_weights(session_factory, guest_id) == {NewsTopic.ENERGY: 1}
+
+
+async def test_removing_rating_requires_saved_profile(
+    new_client: OpenClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Без сохранённого профиля снятие отметки отклоняется с 404."""
+    client = await new_client()
+    started = await client.post(_SESSION_PATH, headers={"Origin": _ORIGIN})
+    assert started.status_code == 204
+    article_id = await _store_article(session_factory, article_urls, topics=[NewsTopic.ENERGY])
+
+    response = await client.delete(_rating_path(article_id), headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Профиль не найден"}
+    assert response.headers["cache-control"] == "no-store"
+    assert await _read_ratings(session_factory) == {}
+
+
+async def test_removing_rating_rejects_unknown_article(
+    new_client: OpenClient,
+    issued_guest_ids: list[UUID],
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """Снятие отметки с неизвестной статьи даёт 404 и ничего не меняет."""
+    client = await new_client()
+    await _start_profile(client)
+    (guest_id,) = issued_guest_ids
+
+    response = await client.delete(_rating_path(uuid4()), headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "Статья не найдена"}
+    assert response.headers["cache-control"] == "no-store"
+    assert await _read_ratings(session_factory) == {}
+    assert await _read_weights(session_factory, guest_id) == {}
+
+
 async def test_rating_rejects_unknown_article(
     new_client: OpenClient,
     issued_guest_ids: list[UUID],
@@ -407,13 +578,14 @@ async def test_rating_rejects_article_without_topics(
     assert await _read_weights(session_factory, guest_id) == {}
 
 
-async def test_rate_article_openapi_documents_contract(new_client: OpenClient) -> None:
-    """OpenAPI описывает тело, enum значения и все статусы PUT отметки."""
+async def test_rating_openapi_documents_contract(new_client: OpenClient) -> None:
+    """OpenAPI описывает тело и статусы PUT, а также статусы DELETE отметки."""
     client = await new_client()
 
     schema = (await client.get("/openapi.json")).json()
 
-    operation = schema["paths"][f"{_NEWS_PATH}/{{article_id}}/rating"]["put"]
+    operations = schema["paths"][f"{_NEWS_PATH}/{{article_id}}/rating"]
+    operation = operations["put"]
     assert set(operation["responses"]) == {"204", "401", "403", "404", "409", "422"}
     assert operation["requestBody"]["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/NewsRatingWrite"
@@ -421,3 +593,6 @@ async def test_rate_article_openapi_documents_contract(new_client: OpenClient) -
     assert schema["components"]["schemas"]["NewsRatingValue"]["enum"] == [
         value.value for value in NewsRatingValue
     ]
+    delete_operation = operations["delete"]
+    assert set(delete_operation["responses"]) == {"204", "401", "403", "404", "422"}
+    assert "requestBody" not in delete_operation

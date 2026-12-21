@@ -50,7 +50,7 @@ class NewsArticleWithoutTopicsError(ValueError):
 
 
 class NewsService:
-    """Читает сохранённые статьи, связи лент и статусы для выдачи API."""
+    """Читает сохранённые статьи и управляет отметками профиля."""
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -103,6 +103,38 @@ class NewsService:
                 set_={"value": value.value, "updated_at": func.now()},
             )
         )
+        await self._replace_topic_weights(profile_id)
+
+    @transactional
+    async def remove_rating(
+        self,
+        guest_id: UUID,
+        article_id: UUID,
+        *,
+        commit: bool,
+    ) -> None:
+        """Удаляет отметку профиля и точно пересчитывает веса из оставшихся отметок.
+
+        Отсутствие отметки не ошибка; профиль и статья должны существовать.
+        Блокировка строки профиля сериализует конкурентные изменения отметок.
+        """
+        profile_id = await self.session.scalar(
+            select(Profile.id).where(Profile.id == guest_id).with_for_update()
+        )
+        if profile_id is None:
+            raise NewsProfileNotFoundError()
+        if await self.session.get(NewsArticle, article_id) is None:
+            raise NewsArticleNotFoundError()
+        await self.session.execute(
+            delete(NewsRating).where(
+                NewsRating.profile_id == profile_id,
+                NewsRating.article_id == article_id,
+            )
+        )
+        await self._replace_topic_weights(profile_id)
+
+    async def _replace_topic_weights(self, profile_id: UUID) -> None:
+        """Пересчитывает веса тем профиля из всех его отметок и заменяет строки весов."""
         rows = (
             await self.session.execute(
                 select(NewsRating.value, NewsArticle.news_topics)

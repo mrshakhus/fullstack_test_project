@@ -53,3 +53,24 @@ async def rate_article(
         raise HTTPException(status_code=404, detail=str(error)) from error
     except NewsArticleWithoutTopicsError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.delete(
+    "/{article_id}/rating",
+    status_code=204,
+    dependencies=[Depends(require_same_origin)],
+    responses={
+        401: GUEST_SESSION_REQUIRED,
+        403: ORIGIN_FORBIDDEN,
+        404: _RATING_NOT_FOUND,
+    },
+)
+async def remove_rating(
+    article_id: UUID,
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
+) -> None:
+    try:
+        await NewsService(session).remove_rating(guest_id, article_id, commit=True)
+    except (NewsProfileNotFoundError, NewsArticleNotFoundError) as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
