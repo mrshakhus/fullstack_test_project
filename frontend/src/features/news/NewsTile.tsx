@@ -63,8 +63,11 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
   const [isResetPending, setIsResetPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [openMenuArticleId, setOpenMenuArticleId] = useState<string | null>(null);
+  const [openInfoArticleId, setOpenInfoArticleId] = useState<string | null>(null);
+  const [pinnedInfoArticleId, setPinnedInfoArticleId] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const infoTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -101,6 +104,29 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
     };
   }, [openMenuArticleId]);
 
+  useEffect(() => {
+    if (openInfoArticleId === null && pinnedInfoArticleId === null) return;
+    const closeOnOutsidePointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-open-info-menu]')) {
+        setOpenInfoArticleId(null);
+        setPinnedInfoArticleId(null);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenInfoArticleId(null);
+        setPinnedInfoArticleId(null);
+        infoTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePointerDown);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointerDown);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [openInfoArticleId, pinnedInfoArticleId]);
+
   const news = state.status === 'ready' ? state.news : null;
   const visibleItems = news ? news.items.slice(0, maxVisibleItems) : [];
   const feeds = news?.feeds ?? [];
@@ -120,6 +146,8 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
   async function handleRating(item: NewsItem, value: NewsRatingValue) {
     if (isUpdating || !hasSavedProfile) return;
     setOpenMenuArticleId(null);
+    setOpenInfoArticleId(null);
+    setPinnedInfoArticleId(null);
     setPendingArticleId(item.id);
     setActionError(null);
     try {
@@ -145,6 +173,8 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
   async function handleReset() {
     if (isUpdating || !hasSavedProfile) return;
     setOpenMenuArticleId(null);
+    setOpenInfoArticleId(null);
+    setPinnedInfoArticleId(null);
     setIsResetPending(true);
     setActionError(null);
     try {
@@ -221,6 +251,7 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
           {visibleItems.map((item) => {
             const canRate = hasSavedProfile && (item.topics?.length ?? 0) > 0;
             const isMenuOpen = openMenuArticleId === item.id;
+            const isInfoOpen = openInfoArticleId === item.id || pinnedInfoArticleId === item.id;
             return (
               <li className="news-card" key={item.id}>
                 {item.topics && item.topics.length > 0 && (
@@ -231,13 +262,56 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                 <h3 className="news-title">
                   <a className="news-headline" href={item.url} lang="en">{item.title}</a>
                 </h3>
-                {item.reasons.map((reason) => (
-                  <p className="news-reason" key={reason.kind}>
-                    {reasonLabels[reason.kind]}: {reason.topics.map((topic) => newsTopicLabels[topic]).join(', ')}
-                  </p>
-                ))}
-                {canRate && (
-                  <div className="news-card-menu" data-open-news-menu={isMenuOpen ? '' : undefined}>
+                {(canRate || item.reasons.length > 0) && (
+                  <div
+                    className="news-card-menu"
+                    data-open-news-menu={isMenuOpen ? '' : undefined}
+                    data-open-info-menu={isInfoOpen ? '' : undefined}
+                    onMouseLeave={() => setOpenInfoArticleId(null)}
+                    onBlur={(event) => {
+                      const next = event.relatedTarget;
+                      if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+                        setOpenInfoArticleId(null);
+                      }
+                    }}
+                  >
+                    <div className="news-card-menu-buttons">
+                    {item.reasons.length > 0 && (
+                      <>
+                        <button
+                          ref={(element) => { if (isInfoOpen) infoTriggerRef.current = element; }}
+                          type="button"
+                          className="news-card-menu-button news-card-info-button"
+                          aria-expanded={isInfoOpen}
+                          aria-label={`Подробнее о подборе: ${item.title}`}
+                          onMouseEnter={() => {
+                            setOpenInfoArticleId(item.id);
+                            setOpenMenuArticleId(null);
+                          }}
+                          onFocus={() => {
+                            setOpenInfoArticleId(item.id);
+                            setOpenMenuArticleId(null);
+                          }}
+                          onClick={() => {
+                            if (pinnedInfoArticleId === item.id) {
+                              setPinnedInfoArticleId(null);
+                              setOpenInfoArticleId(null);
+                            } else {
+                              setPinnedInfoArticleId(item.id);
+                              setOpenMenuArticleId(null);
+                            }
+                          }}
+                        >
+                          <svg aria-hidden="true" className="news-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M12 11v5" />
+                            <path d="M12 8h.01" strokeWidth="3" />
+                          </svg>
+                        </button>
+                      </>
+                    )}
+                    {canRate && (
+                      <>
                     <button
                       ref={(element) => { if (isMenuOpen) menuTriggerRef.current = element; }}
                       type="button"
@@ -246,11 +320,35 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                       aria-expanded={isMenuOpen}
                       aria-label={`Ещё действия: ${item.title}`}
                       disabled={isUpdating}
-                      onClick={() => setOpenMenuArticleId(isMenuOpen ? null : item.id)}
+                      onClick={() => {
+                        if (isMenuOpen) {
+                          setOpenMenuArticleId(null);
+                        } else {
+                          setOpenMenuArticleId(item.id);
+                          setOpenInfoArticleId(null);
+                          setPinnedInfoArticleId(null);
+                        }
+                      }}
                     >
-                      <span aria-hidden="true">⋮</span>
+                      <svg aria-hidden="true" className="news-icon" viewBox="0 0 24 24" fill="currentColor">
+                        <circle cx="12" cy="5" r="1.8" />
+                        <circle cx="12" cy="12" r="1.8" />
+                        <circle cx="12" cy="19" r="1.8" />
+                      </svg>
                     </button>
-                    {isMenuOpen && (
+                      </>
+                    )}
+                    </div>
+                    {item.reasons.length > 0 && isInfoOpen && (
+                      <div className="news-info-popover" role="note" aria-label={`Причины подбора: ${item.title}`}>
+                        {item.reasons.map((reason) => (
+                          <p key={reason.kind}>
+                            {reasonLabels[reason.kind]}: {reason.topics.map((topic) => newsTopicLabels[topic]).join(', ')}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                    {canRate && isMenuOpen && (
                       <div className="news-rating-menu" role="menu" aria-label={`Отметка статьи: ${item.title}`}>
                         <button
                           type="button"

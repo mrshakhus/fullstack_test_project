@@ -308,6 +308,7 @@ test('серверный порядок новостей меняется пос
   saveResponse.release();
   await expect(profile.getByRole('status')).toHaveText('Профиль сохранён.');
   await expect(links).toHaveText(rankedTitles);
+  await tile.getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(explanation).toBeVisible();
   expect(requests).toEqual([newsPath, newsPath]);
 
@@ -316,6 +317,7 @@ test('серверный порядок новостей меняется пос
   await expect(profile.getByRole('alert')).toContainText('Не удалось сохранить профиль');
   await expect(space).not.toBeChecked();
   await expect(links).toHaveText(rankedTitles);
+  await tile.getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(explanation).toBeVisible();
   expect(saveBodies).toEqual([draft, { ...draft, interests: [] }]);
   expect(requests).toEqual([newsPath, newsPath]);
@@ -324,10 +326,12 @@ test('серверный порядок новостей меняется пос
   await page.reload();
   await expect(profile.getByRole('status')).toHaveText('Загружаем профиль…');
   await expect(links).toHaveText(rankedTitles);
+  await tile.getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(explanation).toBeVisible();
   profileAfterReload.release();
   await expect(space).toBeChecked();
   await expect(links).toHaveText(rankedTitles);
+  await tile.getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(explanation).toBeVisible();
   await expect.poll(() => requests.length).toBe(4);
   expect(profileLoads).toBe(2);
@@ -369,11 +373,13 @@ test('порядок и причины из API сохраняются, оста
   const stories = page.getByRole('list', { name: 'Статьи' });
   await expect(stories.getByRole('link')).toHaveText([multiTopic.title, repeatedTopic.title, layoutItems[3].title, second.title]);
   const firstCard = stories.getByRole('listitem').first();
+  await firstCard.getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(firstCard.getByText(
     'По вашим интересам: Физика и химия, Здоровье, медицина и питание',
     { exact: true },
   )).toBeVisible();
   await expect(firstCard.getByText('Инженерия и технологии', { exact: true })).toBeVisible();
+  await stories.getByRole('listitem').nth(1).getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(stories.getByRole('listitem').nth(1).getByText(
     'По вашим интересам: Физика и химия',
     { exact: true },
@@ -457,12 +463,14 @@ test('отметка уходит в API, а порядок и состояни�
   await ratedCard.getByRole('button', { name: /Ещё действия/ }).click();
   await expect(ratedCard.getByRole('menuitemradio', { name: /Отметить как неинтересную/ }))
     .toHaveAttribute('aria-checked', 'true');
+  await ratedCard.getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(ratedCard.getByText('По отметкам «Не интересно»: Космос и астрономия', { exact: true }))
     .toBeVisible();
   await expect(tile.getByText('Отметок: 1', { exact: true })).toBeVisible();
   await expect(tile.getByRole('list', { name: 'Веса тем новостей' }).getByText('-1', { exact: true }))
     .toBeVisible();
 
+  await ratedCard.getByRole('button', { name: /Ещё действия/ }).click();
   await ratedCard.getByRole('menuitemradio', { name: /Отметить как неинтересную/ }).click();
   await expect(links).toHaveText([newer.title, older.title]);
   await cards.first().getByRole('button', { name: /Ещё действия/ }).click();
@@ -540,6 +548,7 @@ test('сброс адаптации очищает сводку, но сохра
 
   await expect(tile.getByRole('button', { name: 'Сбросить адаптацию' })).toHaveCount(0);
   await expect(tile.getByText('Адаптация подборки', { exact: true })).toHaveCount(0);
+  await stories.getByRole('listitem').first().getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(stories.getByRole('listitem').first().getByText(
     'По вашим интересам: Космос и астрономия',
     { exact: true },
