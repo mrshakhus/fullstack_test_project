@@ -62,7 +62,9 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
   const [pendingArticleId, setPendingArticleId] = useState<string | null>(null);
   const [isResetPending, setIsResetPending] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [openMenuArticleId, setOpenMenuArticleId] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -77,6 +79,27 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
     });
     return () => controller.abort();
   }, [attempt, reloadKey]);
+
+  useEffect(() => {
+    if (openMenuArticleId === null) return;
+    const closeOnOutsidePointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-open-news-menu]')) {
+        setOpenMenuArticleId(null);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenMenuArticleId(null);
+        menuTriggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsidePointerDown);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointerDown);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [openMenuArticleId]);
 
   const news = state.status === 'ready' ? state.news : null;
   const visibleItems = news ? news.items.slice(0, maxVisibleItems) : [];
@@ -96,6 +119,7 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
 
   async function handleRating(item: NewsItem, value: NewsRatingValue) {
     if (isUpdating || !hasSavedProfile) return;
+    setOpenMenuArticleId(null);
     setPendingArticleId(item.id);
     setActionError(null);
     try {
@@ -120,6 +144,7 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
 
   async function handleReset() {
     if (isUpdating || !hasSavedProfile) return;
+    setOpenMenuArticleId(null);
     setIsResetPending(true);
     setActionError(null);
     try {
@@ -195,6 +220,7 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
         <ol className="news-list" role="list" aria-label="Статьи">
           {visibleItems.map((item) => {
             const canRate = hasSavedProfile && (item.topics?.length ?? 0) > 0;
+            const isMenuOpen = openMenuArticleId === item.id;
             return (
               <li className="news-card" key={item.id}>
                 {item.topics && item.topics.length > 0 && (
@@ -211,27 +237,43 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
                   </p>
                 ))}
                 {canRate && (
-                  <div className="news-rating-actions">
+                  <div className="news-card-menu" data-open-news-menu={isMenuOpen ? '' : undefined}>
                     <button
+                      ref={(element) => { if (isMenuOpen) menuTriggerRef.current = element; }}
                       type="button"
-                      className="dashboard-button news-rating-button"
-                      aria-label={`Отметить как интересную: ${item.title}`}
-                      aria-pressed={item.rating === 'interesting'}
+                      className="news-card-menu-button"
+                      aria-haspopup="menu"
+                      aria-expanded={isMenuOpen}
+                      aria-label={`Ещё действия: ${item.title}`}
                       disabled={isUpdating}
-                      onClick={() => void handleRating(item, 'interesting')}
+                      onClick={() => setOpenMenuArticleId(isMenuOpen ? null : item.id)}
                     >
-                      Интересно
+                      <span aria-hidden="true">⋮</span>
                     </button>
-                    <button
-                      type="button"
-                      className="dashboard-button news-rating-button"
-                      aria-label={`Отметить как неинтересную: ${item.title}`}
-                      aria-pressed={item.rating === 'not_interesting'}
-                      disabled={isUpdating}
-                      onClick={() => void handleRating(item, 'not_interesting')}
-                    >
-                      Не интересно
-                    </button>
+                    {isMenuOpen && (
+                      <div className="news-rating-menu" role="menu" aria-label={`Отметка статьи: ${item.title}`}>
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={item.rating === 'interesting'}
+                          aria-label={`Отметить как интересную: ${item.title}`}
+                          disabled={isUpdating}
+                          onClick={() => void handleRating(item, 'interesting')}
+                        >
+                          Интересно
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={item.rating === 'not_interesting'}
+                          aria-label={`Отметить как неинтересную: ${item.title}`}
+                          disabled={isUpdating}
+                          onClick={() => void handleRating(item, 'not_interesting')}
+                        >
+                          Не интересно
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
                 <p className="news-meta">

@@ -436,30 +436,48 @@ test('отметка уходит в API, а порядок и состояни�
   await expect(links).toHaveText([newer.title, older.title]);
   await expect.poll(() => requests.length).toBe(2);
 
-  const notInteresting = cards.first().getByRole('button', { name: /Отметить как неинтересную/ });
-  await expect(notInteresting).toHaveAttribute('aria-pressed', 'false');
+  const firstCard = cards.first();
+  const menuButton = firstCard.getByRole('button', { name: /Ещё действия/ });
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+  await expect(firstCard.getByRole('menuitemradio', { name: /Отметить как неинтересную/ })).toHaveCount(0);
+  await menuButton.click();
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'true');
+  const notInteresting = firstCard.getByRole('menuitemradio', { name: /Отметить как неинтересную/ });
+  await expect(notInteresting).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+  await expect(menuButton).toBeFocused();
+  await menuButton.click();
+  await tile.getByRole('heading', { name: 'Новости' }).click();
+  await expect(menuButton).toHaveAttribute('aria-expanded', 'false');
+  await menuButton.click();
   await notInteresting.click();
   await expect(links).toHaveText([older.title, newer.title]);
   const ratedCard = cards.nth(1);
-  await expect(ratedCard.getByRole('button', { name: /Отметить как неинтересную/ }))
-    .toHaveAttribute('aria-pressed', 'true');
+  await ratedCard.getByRole('button', { name: /Ещё действия/ }).click();
+  await expect(ratedCard.getByRole('menuitemradio', { name: /Отметить как неинтересную/ }))
+    .toHaveAttribute('aria-checked', 'true');
   await expect(ratedCard.getByText('По отметкам «Не интересно»: Космос и астрономия', { exact: true }))
     .toBeVisible();
   await expect(tile.getByText('Отметок: 1', { exact: true })).toBeVisible();
   await expect(tile.getByRole('list', { name: 'Веса тем новостей' }).getByText('-1', { exact: true }))
     .toBeVisible();
 
-  await ratedCard.getByRole('button', { name: /Отметить как неинтересную/ }).click();
+  await ratedCard.getByRole('menuitemradio', { name: /Отметить как неинтересную/ }).click();
   await expect(links).toHaveText([newer.title, older.title]);
-  await expect(cards.first().getByRole('button', { name: /Отметить как неинтересную/ }))
-    .toHaveAttribute('aria-pressed', 'false');
+  await cards.first().getByRole('button', { name: /Ещё действия/ }).click();
+  await expect(cards.first().getByRole('menuitemradio', { name: /Отметить как неинтересную/ }))
+    .toHaveAttribute('aria-checked', 'false');
   await expect(tile.getByRole('button', { name: 'Сбросить адаптацию' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
 
   failNextRating = true;
-  await cards.first().getByRole('button', { name: /Отметить как интересную/ }).click();
+  await cards.first().getByRole('button', { name: /Ещё действия/ }).click();
+  await cards.first().getByRole('menuitemradio', { name: /Отметить как интересную/ }).click();
   await expect(tile.getByRole('alert')).toHaveText('Не удалось сохранить отметку новости. Попробуйте ещё раз.');
-  await expect(cards.first().getByRole('button', { name: /Отметить как интересную/ }))
-    .toHaveAttribute('aria-pressed', 'false');
+  await cards.first().getByRole('button', { name: /Ещё действия/ }).click();
+  await expect(cards.first().getByRole('menuitemradio', { name: /Отметить как интересную/ }))
+    .toHaveAttribute('aria-checked', 'false');
   expect(actions).toEqual([
     { method: 'PUT', pathname: `/api/news/${newer.id}/rating`, body: { value: 'not_interesting' } },
     { method: 'DELETE', pathname: `/api/news/${newer.id}/rating`, body: null },
@@ -526,8 +544,10 @@ test('сброс адаптации очищает сводку, но сохра
     'По вашим интересам: Космос и астрономия',
     { exact: true },
   )).toBeVisible();
-  await expect(stories.getByRole('listitem').first().getByRole('button', { name: /Отметить как интересную/ }))
-    .toHaveAttribute('aria-pressed', 'false');
+  const firstCard = stories.getByRole('listitem').first();
+  await firstCard.getByRole('button', { name: /Ещё действия/ }).click();
+  await expect(firstCard.getByRole('menuitemradio', { name: /Отметить как интересную/ }))
+    .toHaveAttribute('aria-checked', 'false');
   expect(actions).toEqual([{ method: 'DELETE', pathname: '/api/news/adaptation' }]);
 });
 
