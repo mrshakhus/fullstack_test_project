@@ -197,9 +197,9 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
             const canRate = hasSavedProfile && (item.topics?.length ?? 0) > 0;
             return (
               <li className="news-card" key={item.id}>
-                {item.rss_categories.length > 0 && (
+                {item.topics && item.topics.length > 0 && (
                   <p className="news-topics">
-                    {[...new Set(item.rss_categories)].map((topic) => <span key={topic}>{rssCategoryLabels[topic]}</span>)}
+                    {[...new Set(item.topics)].map((topic) => <span key={topic}>{newsTopicLabels[topic]}</span>)}
                   </p>
                 )}
                 <h3 className="news-title">

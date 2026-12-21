@@ -137,10 +137,10 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 3]]) {
       await expect(links.nth(index)).toHaveAttribute('href', item.url);
     }
     await expect(cards.nth(0)).toContainText('Science Daily · 1 марта 2026 г.');
-    await expect(cards.nth(0).getByText('Наука', { exact: true })).toBeVisible();
-    await expect(cards.nth(0).getByText('Здоровье', { exact: true })).toBeVisible();
+    await expect(cards.nth(0).getByText('Биология и эволюция', { exact: true })).toBeVisible();
+    await expect(cards.nth(0).getByText('Здоровье, медицина и питание', { exact: true })).toBeVisible();
     await expect(cards.nth(1)).toContainText('NASA · 1 марта 2026 г.');
-    await expect(cards.nth(1).getByText('Технологии', { exact: true })).toBeVisible();
+    await expect(cards.nth(1).getByText('Космос и астрономия', { exact: true })).toBeVisible();
     await expect(stories.getByRole('img')).toHaveCount(0);
     await expect(stories.getByRole('time').first()).toHaveAttribute('datetime', first.published_at);
     await expect(page.getByLabel('Дата рождения')).toHaveValue('');
@@ -373,7 +373,7 @@ test('порядок и причины из API сохраняются, оста
     'По вашим интересам: Физика и химия, Здоровье, медицина и питание',
     { exact: true },
   )).toBeVisible();
-  await expect(firstCard.getByText('Технологии', { exact: true })).toBeVisible();
+  await expect(firstCard.getByText('Инженерия и технологии', { exact: true })).toBeVisible();
   await expect(stories.getByRole('listitem').nth(1).getByText(
     'По вашим интересам: Физика и химия',
     { exact: true },
