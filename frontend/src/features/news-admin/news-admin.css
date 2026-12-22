@@ -25,8 +25,34 @@
   margin-block-start: 0.75rem;
 }
 
-.news-admin-actions button {
+.news-admin-actions > button {
   flex: 1 1 12rem;
+}
+
+.news-admin-action {
+  flex: 1 1 12rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.news-admin-action > button {
+  width: 100%;
+}
+
+.news-admin-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.3rem;
+  margin: 0;
+  color: #4a6257;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.news-admin-hint svg {
+  flex: 0 0 auto;
+  margin-block-start: 0.12rem;
 }
 
 .dashboard-news-admin .news-admin-delete-button {

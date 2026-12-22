@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { assignPendingBatchTopics, collectNewsFromRss, deleteAllNewsArticles, getAssignTopicsStatus, loadNewsSnapshot } from '../../shared/api/news';
 import './news-admin.css';
 
@@ -8,6 +8,28 @@ type NewsAdminTileProps = {
 };
 
 type ActionMessage = { kind: 'success'; text: string } | { kind: 'error'; text: string };
+
+function ActionHint({ id, children }: { id: string; children: ReactNode }) {
+  return (
+    <p className="news-admin-hint" id={id}>
+      <svg
+        aria-hidden="true"
+        focusable="false"
+        viewBox="0 0 24 24"
+        width="14"
+        height="14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+      >
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 11v5" />
+        <path d="M12 8h.01" strokeWidth="3.5" strokeLinecap="round" />
+      </svg>
+      <span>{children}</span>
+    </p>
+  );
+}
 
 export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) {
   const [isConfirming, setIsConfirming] = useState(false);
@@ -128,11 +150,6 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
       <h2 id="news-admin-title">
         Проверка новостей <span className="news-admin-badge">для проверяющего</span>
       </h2>
-      <p className="dashboard-note">
-        Служебная плитка: удаление затронет все статьи в базе, их отметки и адаптацию.
-        Профили и привычки сохранятся. Дамп и сбор из RSS можно выполнить, только когда
-        новостей в базе нет. Разметка выполняется по одной пачке до 20 статей за нажатие.
-      </p>
       {!canManage && (
         <p className="dashboard-note">Сначала откроется гостевая сессия — тогда плитка станет активной.</p>
       )}
@@ -145,41 +162,59 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
       <div className="news-admin-actions">
         {!isConfirming && (
           <>
-            <button
-              type="button"
-              className="dashboard-button news-admin-delete-button"
-              disabled={!canManage || isBusy}
-              onClick={() => {
-                setMessage(null);
-                setIsConfirming(true);
-              }}
-            >
-              Удалить все новости
-            </button>
-            <button
-              type="button"
-              className="dashboard-button"
-              disabled={!canManage || isBusy}
-              onClick={() => void handleLoadSnapshot()}
-            >
-              {isLoadingSnapshot ? 'Загружаем дамп…' : 'Загрузить из дампа готовые (с темами уже, без Cloudflare AI)'}
-            </button>
-            <button
-              type="button"
-              className="dashboard-button"
-              disabled={!canManage || isBusy}
-              onClick={() => void handleCollectFromRss()}
-            >
-              {isCollecting ? 'Собираем из RSS…' : 'Собрать из RSS (без тем)'}
-            </button>
-            <button
-              type="button"
-              className="dashboard-button"
-              disabled={!canManage || isBusy}
-              onClick={() => void handleAssignTopics()}
-            >
-              {isAssigning ? 'Размечаем пачку…' : 'Определить темы пачки (до 20 новостей, через Cloudflare AI)'}
-            </button>
+            <div className="news-admin-action">
+              <button
+                type="button"
+                className="dashboard-button news-admin-delete-button"
+                aria-describedby="news-admin-delete-hint"
+                disabled={!canManage || isBusy}
+                onClick={() => {
+                  setMessage(null);
+                  setIsConfirming(true);
+                }}
+              >
+                Удалить все новости
+              </button>
+              <ActionHint id="news-admin-delete-hint">
+                В том числе адаптацию. Интересы из профиля сохраняются
+              </ActionHint>
+            </div>
+            <div className="news-admin-action">
+              <button
+                type="button"
+                className="dashboard-button"
+                aria-describedby="news-admin-dump-hint"
+                disabled={!canManage || isBusy}
+                onClick={() => void handleLoadSnapshot()}
+              >
+                {isLoadingSnapshot ? 'Загружаем дамп…' : 'Загрузить из дампа готовые'}
+              </button>
+              <ActionHint id="news-admin-dump-hint">С темами уже, без Cloudflare AI</ActionHint>
+            </div>
+            <div className="news-admin-action">
+              <button
+                type="button"
+                className="dashboard-button"
+                aria-describedby="news-admin-collect-hint"
+                disabled={!canManage || isBusy}
+                onClick={() => void handleCollectFromRss()}
+              >
+                {isCollecting ? 'Собираем из RSS…' : 'Собрать из RSS'}
+              </button>
+              <ActionHint id="news-admin-collect-hint">Без тем</ActionHint>
+            </div>
+            <div className="news-admin-action">
+              <button
+                type="button"
+                className="dashboard-button"
+                aria-describedby="news-admin-assign-hint"
+                disabled={!canManage || isBusy}
+                onClick={() => void handleAssignTopics()}
+              >
+                {isAssigning ? 'Размечаем пачку…' : 'Определить темы пачки'}
+              </button>
+              <ActionHint id="news-admin-assign-hint">До 20 новостей, через Cloudflare AI</ActionHint>
+            </div>
           </>
         )}
         {isConfirming && (
