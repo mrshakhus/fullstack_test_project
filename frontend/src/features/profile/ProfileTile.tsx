@@ -70,8 +70,6 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
     <div className="profile-layout">
       <form className="profile-card" onSubmit={(event) => void handleSubmit(event)}>
         <fieldset className="profile-fields" disabled={isSaving}>
-          <legend className="profile-section-title">Данные профиля</legend>
-
           <div className="profile-birth-row">
             <div className="profile-birth-field">
               <label className="profile-label" htmlFor="birth-date">Дата рождения</label>
@@ -91,7 +89,7 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
             {savedProfile !== null && (
               <section className="profile-derived" aria-label="По дате рождения">
                 <dl>
-                  <div><dt>Возраст (полных лет)</dt><dd>{savedProfile.age}</dd></div>
+                  <div><dt>Возраст</dt><dd>{savedProfile.age}</dd></div>
                   <div><dt>Знак зодиака</dt><dd><span aria-hidden="true">{zodiacSymbols[savedProfile.zodiac_sign]}</span>{' '}{zodiacLabels[savedProfile.zodiac_sign]}</dd></div>
                 </dl>
               </section>

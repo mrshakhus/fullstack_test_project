@@ -46,6 +46,7 @@ test('после ошибки сохранения черновик остаёт
   await expect(spaceChoice).toHaveCSS('min-block-size', '32px');
   await expect(spaceChoice).toHaveCSS('padding-inline-start', '8.4px');
   await expect(space).not.toBeChecked();
+  await expect(page.getByText('Данные профиля', { exact: true })).toHaveCount(0);
   await expect(summary).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Привычки' }).getByText('Пока нет привычек.', { exact: false })).toBeVisible();
 
