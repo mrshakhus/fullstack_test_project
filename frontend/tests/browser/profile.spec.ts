@@ -62,11 +62,22 @@ test('после ошибки сохранения черновик остаёт
   await save.click();
 
   await expect(profile.getByRole('status')).toHaveText('Профиль сохранён.');
+  await expect(profile.locator('.profile-saved-icon')).toBeVisible();
   await expect(profile.getByRole('alert')).toHaveCount(0);
+  await expect(summary.getByText('Возраст:', { exact: true })).toBeVisible();
   await expect(summary.getByText('26', { exact: true })).toBeVisible();
   await expect(summary.getByText(/Телец/)).toBeVisible();
-  await expect(summary.locator('dd span[aria-hidden="true"]')).toHaveText('\u2649\uFE0E');
+  await expect(summary.locator('.profile-derived-avatar')).toHaveCount(0);
   await expect(summary).toHaveCSS('border-top-width', '1px');
+  await expect(summary).toHaveCSS('border-top-color', 'rgb(111, 138, 123)');
+  await expect(summary).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  const birthDateBox = await birthDate.boundingBox();
+  const derivedBox = await summary.boundingBox();
+  if (!birthDateBox || !derivedBox) throw new Error('Не отображаются поле даты или блок возраста');
+  expect(Math.abs(birthDateBox.height - derivedBox.height)).toBeLessThan(1);
+  expect(
+    Math.abs(birthDateBox.y + birthDateBox.height - (derivedBox.y + derivedBox.height)),
+  ).toBeLessThan(1);
   await expect(page.getByText('По последней сохранённой дате.')).toHaveCount(0);
   await expect.poll(() => calls.filter((call) => call === newsCall).length).toBe(2);
   expect(calls.filter((call) => call === newsCall)).toEqual([newsCall, newsCall]);

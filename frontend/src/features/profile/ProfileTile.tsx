@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import type { NewsTopic, ProfileRead, ZodiacSign } from '../../shared/api/generated/types.gen';
 import { loadGuestProfile, ProfileApiError, saveGuestProfile } from '../../shared/api/profile';
 import { isNewsTopic, newsTopicCodes, newsTopicLabels } from '../../shared/lib/news-topics';
-import { zodiacLabels, zodiacSymbols } from '../../shared/lib/zodiac';
+import { zodiacLabels } from '../../shared/lib/zodiac';
 import './profile.css';
 
 type LoadState =
@@ -88,9 +88,9 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
             </div>
             {savedProfile !== null && (
               <section className="profile-derived" aria-label="По дате рождения">
-                <dl>
-                  <div><dt>Возраст</dt><dd>{savedProfile.age}</dd></div>
-                  <div><dt>Знак зодиака</dt><dd><span aria-hidden="true">{zodiacSymbols[savedProfile.zodiac_sign]}</span>{' '}{zodiacLabels[savedProfile.zodiac_sign]}</dd></div>
+                <dl className="profile-derived-values">
+                  <div><dt>Возраст:</dt><dd>{savedProfile.age}</dd></div>
+                  <div><dt>Знак:</dt><dd>{zodiacLabels[savedProfile.zodiac_sign]}</dd></div>
                 </dl>
               </section>
             )}
@@ -120,11 +120,36 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
           </fieldset>
         </fieldset>
 
-        <button className="profile-button" type="submit" disabled={isSaving}>
-          {isSaving ? 'Сохраняем…' : 'Сохранить профиль'}
-        </button>
-        <div role="status" className="profile-feedback">
-          {isSaving ? 'Сохранение профиля…' : saveState.kind === 'saved' ? 'Профиль сохранён.' : ''}
+        <div className="profile-actions">
+          <span
+            role="status"
+            className={`profile-save-status${saveState.kind === 'saved' ? ' is-saved' : ''}`}
+          >
+            {isSaving && <span className="profile-spinner" aria-hidden="true" />}
+            {saveState.kind === 'saved' && (
+              <svg
+                className="profile-saved-icon"
+                aria-hidden="true"
+                focusable="false"
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M4 12.5 9.5 18 20 6.5" />
+              </svg>
+            )}
+            <span className="profile-visually-hidden">
+              {isSaving ? 'Сохранение профиля…' : saveState.kind === 'saved' ? 'Профиль сохранён.' : ''}
+            </span>
+          </span>
+          <button className="profile-button" type="submit" disabled={isSaving}>
+            {isSaving ? 'Сохраняем…' : 'Сохранить профиль'}
+          </button>
         </div>
         {saveState.kind === 'error' && <p className="profile-error" role="alert">{saveState.message}</p>}
       </form>
