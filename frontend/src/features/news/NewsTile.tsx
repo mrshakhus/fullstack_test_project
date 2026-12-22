@@ -138,12 +138,22 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
   const adaptation = news?.adaptation;
   const hasAdaptation = adaptation !== undefined
     && (adaptation.weights.length > 0 || adaptation.ratings_count > 0);
-  const sortedAdaptationWeights = adaptation
-    ? [...adaptation.weights].sort((left, right) => Math.abs(right.weight) - Math.abs(left.weight))
-    : [];
   const hasSavedProfile = savedProfileInterests !== undefined;
   const profileInterestSet = new Set(savedProfileInterests ?? []);
   const hasProfileInterests = profileInterestSet.size > 0;
+  const sortedAdaptationWeights = adaptation
+    ? [...adaptation.weights].sort((left, right) => {
+      const leftIsProfileInterest = profileInterestSet.has(left.topic);
+      const rightIsProfileInterest = profileInterestSet.has(right.topic);
+      if (leftIsProfileInterest !== rightIsProfileInterest) {
+        return leftIsProfileInterest ? -1 : 1;
+      }
+      if (left.weight !== right.weight) {
+        return right.weight - left.weight;
+      }
+      return newsTopicLabels[left.topic].localeCompare(newsTopicLabels[right.topic], 'ru');
+    })
+    : [];
   const isUpdating = pendingArticleId !== null || isResetPending;
 
   function previewInfo(articleId: string) {
@@ -360,11 +370,19 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
             const showWarning = !canRate && item.reasons.length === 0;
             const isMenuOpen = openMenuArticleId === item.id;
             const isInfoOpen = openInfoArticleId === item.id || pinnedInfoArticleId === item.id;
+            const sortedItemTopics = [...new Set(item.topics ?? [])].sort((left, right) => {
+              const leftIsProfileInterest = profileInterestSet.has(left);
+              const rightIsProfileInterest = profileInterestSet.has(right);
+              if (leftIsProfileInterest !== rightIsProfileInterest) {
+                return leftIsProfileInterest ? -1 : 1;
+              }
+              return newsTopicLabels[left].localeCompare(newsTopicLabels[right], 'ru');
+            });
             return (
               <li className="news-card" key={item.id}>
                 {item.topics && item.topics.length > 0 && (
                   <p className="news-topics">
-                    {[...new Set(item.topics)].map((topic) => (
+                    {sortedItemTopics.map((topic) => (
                       <span
                         key={topic}
                         className={profileInterestSet.has(topic) ? 'is-profile-interest' : undefined}
