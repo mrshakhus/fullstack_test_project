@@ -230,8 +230,11 @@ UUID владельца берётся из сессии, клиент его н
 `profile_interest`, `positive_rating`, `negative_rating`. В группе — только темы с фактическим
 вкладом, в порядке `NewsTopic`; `score` — сумма вкладов группы со знаком.
 
-`adaptation.weights` содержит все ненулевые веса профиля как список `{topic, weight}` в порядке
-`NewsTopic`. `adaptation.ratings_count` считает все отметки профиля, включая статьи вне пула.
+`adaptation.weights` содержит веса профиля как список
+`{topic, weight, positive_count, negative_count}` в порядке `NewsTopic`: сохранённый
+итоговый вес (ненулевой) и сырые количества отметок каждого знака по теме без обрезки.
+Тема со встречными отметками попадает в список и при итоговом весе `0`.
+`adaptation.ratings_count` считает все отметки профиля, включая статьи вне пула.
 Без действующей cookie или сохранённого профиля выдача идёт по дате и URL; у всех статей
 `rating: null` и `reasons: []`, а `adaptation` равно `{"weights": [], "ratings_count": 0}`.
 

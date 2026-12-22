@@ -1,7 +1,7 @@
 import pytest
 
 from app.api.news.schemas import NewsRatingValue
-from app.api.news.weights import calculate_topic_weights
+from app.api.news.weights import calculate_topic_rating_counts, calculate_topic_weights
 from app.news_topics import NewsTopic
 
 _NO_TOPICS: list[NewsTopic] = []
@@ -84,3 +84,23 @@ def test_calculate_topic_weights_rejects_unknown_rating_value() -> None:
 def test_calculate_topic_weights_rejects_unknown_topic() -> None:
     with pytest.raises(ValueError):
         calculate_topic_weights([(NewsRatingValue.INTERESTING, ["unknown"])])
+
+
+def test_calculate_topic_rating_counts_both_signs_without_clamping() -> None:
+    ratings: list[tuple[str, list[str] | None]] = [
+        (NewsRatingValue.INTERESTING, [NewsTopic.ENERGY, NewsTopic.ENERGY]),
+        (NewsRatingValue.INTERESTING, [NewsTopic.ENERGY, NewsTopic.EDUCATION]),
+        (NewsRatingValue.NOT_INTERESTING, [NewsTopic.EDUCATION]),
+        (NewsRatingValue.NOT_INTERESTING, [NewsTopic.ENERGY]),
+        (NewsRatingValue.INTERESTING, None),
+    ]
+
+    assert calculate_topic_rating_counts(ratings) == {
+        NewsTopic.ENERGY: (2, 1),
+        NewsTopic.EDUCATION: (1, 1),
+    }
+
+
+def test_calculate_topic_rating_counts_rejects_unknown_rating_value() -> None:
+    with pytest.raises(ValueError):
+        calculate_topic_rating_counts([("neutral", [NewsTopic.ENERGY])])

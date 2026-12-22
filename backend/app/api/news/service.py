@@ -29,7 +29,11 @@ from app.api.news.schemas import (
     NewsSnapshotLoadResult,
     NewsTopicWeightRead,
 )
-from app.api.news.weights import calculate_topic_weights
+from app.api.news.weights import (
+    calculate_topic_rating_counts,
+    calculate_topic_weights,
+    clamp_topic_weight,
+)
 from app.db.models import (
     NewsArticle,
     NewsArticleFeed,
@@ -212,6 +216,16 @@ class NewsService:
             select(func.count()).select_from(NewsRating).where(NewsRating.profile_id == guest_id)
         )
         ratings_count = ratings_count_result.scalar_one()
+        all_rating_rows = (
+            await self.session.execute(
+                select(NewsRating.value, NewsArticle.news_topics)
+                .join(NewsArticle, NewsArticle.id == NewsRating.article_id)
+                .where(NewsRating.profile_id == guest_id)
+            )
+        ).all()
+        topic_counts = calculate_topic_rating_counts(
+            [(rating_value, topics) for rating_value, topics in all_rating_rows]
+        )
         weight_rows = await self.session.execute(
             select(NewsTopicWeight.topic, NewsTopicWeight.weight).where(
                 NewsTopicWeight.profile_id == guest_id, NewsTopicWeight.weight != 0
@@ -224,12 +238,21 @@ class NewsService:
         news.items = rank_news(
             news.items, interests={NewsTopic(topic) for topic in interests}, weights=weights
         )
+        adaptation_weights: list[NewsTopicWeightRead] = []
+        for topic in NewsTopic:
+            if topic not in weights and topic not in topic_counts:
+                continue
+            positive_count, negative_count = topic_counts.get(topic, (0, 0))
+            adaptation_weights.append(
+                NewsTopicWeightRead(
+                    topic=topic,
+                    weight=weights.get(topic, clamp_topic_weight(positive_count - negative_count)),
+                    positive_count=positive_count,
+                    negative_count=negative_count,
+                )
+            )
         news.adaptation = NewsAdaptationRead(
-            weights=[
-                NewsTopicWeightRead(topic=topic, weight=weights[topic])
-                for topic in NewsTopic
-                if topic in weights
-            ],
+            weights=adaptation_weights,
             ratings_count=ratings_count,
         )
 

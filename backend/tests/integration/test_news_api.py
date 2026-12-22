@@ -563,9 +563,14 @@ async def test_news_personalizes_saved_profile(
     ]
     assert body["adaptation"] == {
         "weights": [
-            {"topic": NewsTopic.ENERGY, "weight": 2},
-            {"topic": NewsTopic.HEALTH_MEDICINE_AND_NUTRITION, "weight": -1},
-            {"topic": NewsTopic.EDUCATION, "weight": 1},
+            {"topic": NewsTopic.ENERGY, "weight": 2, "positive_count": 2, "negative_count": 0},
+            {
+                "topic": NewsTopic.HEALTH_MEDICINE_AND_NUTRITION,
+                "weight": -1,
+                "positive_count": 0,
+                "negative_count": 1,
+            },
+            {"topic": NewsTopic.EDUCATION, "weight": 1, "positive_count": 1, "negative_count": 0},
         ],
         "ratings_count": 3,
     }
@@ -603,10 +608,37 @@ async def test_news_personalization_is_isolated_per_profile(
     ]
     assert body["adaptation"] == {
         "weights": [
-            {"topic": NewsTopic.ENERGY, "weight": -1},
-            {"topic": NewsTopic.EDUCATION, "weight": -1},
+            {"topic": NewsTopic.ENERGY, "weight": -1, "positive_count": 0, "negative_count": 1},
+            {"topic": NewsTopic.EDUCATION, "weight": -1, "positive_count": 0, "negative_count": 1},
         ],
         "ratings_count": 1,
+    }
+
+
+async def test_news_adaptation_includes_topic_with_mixed_ratings(
+    new_client: OpenClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Тема со встречными отметками остаётся в адаптации с нулевым весом и обоими счётчиками."""
+    scenario = await _seed_personalization(new_client, session_factory, article_urls)
+    await _rate_article(scenario.owner, scenario.education, NewsRatingValue.NOT_INTERESTING)
+
+    response = await scenario.owner.get(_NEWS_PATH)
+
+    assert response.status_code == 200
+    assert response.json()["adaptation"] == {
+        "weights": [
+            {"topic": NewsTopic.ENERGY, "weight": 2, "positive_count": 2, "negative_count": 0},
+            {
+                "topic": NewsTopic.HEALTH_MEDICINE_AND_NUTRITION,
+                "weight": -1,
+                "positive_count": 0,
+                "negative_count": 1,
+            },
+            {"topic": NewsTopic.EDUCATION, "weight": 0, "positive_count": 1, "negative_count": 1},
+        ],
+        "ratings_count": 4,
     }
 
 
@@ -663,6 +695,12 @@ async def test_news_openapi_documents_personalized_response(
         "$ref": "#/components/schemas/NewsAdaptationRead"
     }
     assert set(models["NewsAdaptationRead"]["required"]) == {"weights", "ratings_count"}
+    assert set(models["NewsTopicWeightRead"]["required"]) == {
+        "topic",
+        "weight",
+        "positive_count",
+        "negative_count",
+    }
     assert models["NewsReasonKind"]["enum"] == [
         "profile_interest",
         "positive_rating",

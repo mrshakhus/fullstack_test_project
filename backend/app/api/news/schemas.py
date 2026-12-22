@@ -42,6 +42,8 @@ class NewsReason(BaseModel):
 class NewsTopicWeightRead(BaseModel):
     topic: NewsTopic
     weight: int
+    positive_count: int
+    negative_count: int
 
 
 class NewsAdaptationRead(BaseModel):
