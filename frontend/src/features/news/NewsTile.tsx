@@ -298,7 +298,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                 const filledDotClass = !isProfileInterest && weight.weight < 0
                   ? ' is-negative'
                   : ' is-positive';
-                const dotCount = weight.weight < 0 ? 2 : 4;
+                const dotCount = topicContribution < 0 ? 2 : 4;
                 return (
                   <li key={weight.topic}>
                     <span className="news-adaptation-topic">

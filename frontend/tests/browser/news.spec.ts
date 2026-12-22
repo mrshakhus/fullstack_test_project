@@ -581,7 +581,7 @@ test('отметка уходит в API, а порядок и состояни�
   await expect(ratedTopicLabel).toHaveCSS('border-color', 'rgb(28, 96, 69)');
   await expect(ratedAdaptationRow.getByRole('img', { name: 'Вклад темы в подборку: +1' }))
     .toBeVisible();
-  await expect(ratedAdaptationRow.locator('.news-adaptation-dot')).toHaveCount(2);
+  await expect(ratedAdaptationRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(ratedAdaptationRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(1);
   await expect(ratedAdaptationRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(0);
 
@@ -721,7 +721,7 @@ test('сброс адаптации очищает сводку, но сохра
     .toHaveText('Физика и химия');
   await expect(cancelledRow.getByRole('img', { name: 'Вклад темы в подборку: 0' }))
     .toBeVisible();
-  await expect(cancelledRow.locator('.news-adaptation-dot')).toHaveCount(2);
+  await expect(cancelledRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(cancelledRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(0);
   await expect(cancelledRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(0);
   await expect(cancelledRow.locator('.news-adaptation-direction')).toHaveCount(0);
