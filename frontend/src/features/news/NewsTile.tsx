@@ -285,15 +285,16 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                 return (
                   <li key={weight.topic}>
                     <span className="news-adaptation-topic">
-                      {newsTopicLabels[weight.topic]}
-                      {isProfileInterest && (
-                        <span className="news-adaptation-profile-badge">в интересах</span>
-                      )}
+                      <span
+                        className={`news-adaptation-topic-label${isProfileInterest ? ' is-profile-interest' : ''}`}
+                      >
+                        {newsTopicLabels[weight.topic]}
+                      </span>
                     </span>
                     <span
                       className="news-adaptation-scale"
                       role="img"
-                      aria-label={`Вклад темы в подборку: ${topicContribution > 0 ? `+${topicContribution}` : topicContribution}`}
+                      aria-label={`Вклад темы в подборку: ${topicContribution > 0 ? `+${topicContribution}` : topicContribution}${isProfileInterest ? ' · тема из интересов профиля' : ''}`}
                     >
                       {Array.from({ length: isProfileInterest ? 4 : 2 }, (_, index) => (
                         <span

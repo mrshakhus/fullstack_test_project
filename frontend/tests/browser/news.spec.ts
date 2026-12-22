@@ -555,7 +555,9 @@ test('отметка уходит в API, а порядок и состояни�
   await expect(tile.getByRole('heading', { name: /Адаптация подборки/ })).toContainText('Отметок: 1');
   const ratedAdaptationRow = tile.getByRole('list', { name: 'Веса тем новостей' }).getByRole('listitem');
   await expect(ratedAdaptationRow).toHaveText(/Космос и астрономия.*ниже в подборке/);
-  await expect(ratedAdaptationRow.getByText('в интересах', { exact: true })).toBeVisible();
+  const ratedTopicLabel = ratedAdaptationRow.locator('.news-adaptation-topic-label.is-profile-interest');
+  await expect(ratedTopicLabel).toHaveText('Космос и астрономия');
+  await expect(ratedTopicLabel).toHaveCSS('border-color', 'rgb(28, 96, 69)');
   await expect(ratedAdaptationRow.getByRole('img', { name: 'Вклад темы в подборку: +1' }))
     .toBeVisible();
   await expect(ratedAdaptationRow.locator('.news-adaptation-dot')).toHaveCount(4);
@@ -654,11 +656,15 @@ test('сброс адаптации очищает сводку, но сохра
   const plainNegativeRow = adaptationRows.first();
   await expect(plainNegativeRow.getByRole('img', { name: 'Вклад темы в подборку: -2' }))
     .toBeVisible();
-  await expect(plainNegativeRow.getByText('в интересах', { exact: true })).toHaveCount(0);
+  await expect(plainNegativeRow.locator('.news-adaptation-topic-label.is-profile-interest'))
+    .toHaveCount(0);
+  await expect(plainNegativeRow.locator('.news-adaptation-topic-label'))
+    .toHaveCSS('background-color', 'rgb(226, 239, 230)');
   await expect(plainNegativeRow.locator('.news-adaptation-dot')).toHaveCount(2);
   await expect(plainNegativeRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(2);
   const cancelledRow = adaptationRows.nth(1);
-  await expect(cancelledRow.getByText('в интересах', { exact: true })).toBeVisible();
+  await expect(cancelledRow.locator('.news-adaptation-topic-label.is-profile-interest'))
+    .toHaveText('Физика и химия');
   await expect(cancelledRow.getByRole('img', { name: 'Вклад темы в подборку: 0' }))
     .toBeVisible();
   await expect(cancelledRow.locator('.news-adaptation-dot')).toHaveCount(4);
@@ -668,13 +674,15 @@ test('сброс адаптации очищает сводку, но сохра
   await expect(maxRow.getByRole('img', { name: 'Вклад темы в подборку: +4' })).toBeVisible();
   await expect(maxRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(4);
   const interestRow = adaptationRows.nth(3);
-  await expect(interestRow.getByText('в интересах', { exact: true })).toBeVisible();
+  await expect(interestRow.locator('.news-adaptation-topic-label.is-profile-interest'))
+    .toHaveText('Космос и астрономия');
   await expect(interestRow.getByRole('img', { name: 'Вклад темы в подборку: +3' }))
     .toBeVisible();
   await expect(interestRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(interestRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(3);
   const plainPositiveRow = adaptationRows.nth(4);
-  await expect(plainPositiveRow.getByText('в интересах', { exact: true })).toHaveCount(0);
+  await expect(plainPositiveRow.locator('.news-adaptation-topic-label.is-profile-interest'))
+    .toHaveCount(0);
   await expect(plainPositiveRow.locator('.news-adaptation-dot')).toHaveCount(2);
   await expect(plainPositiveRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(1);
 
