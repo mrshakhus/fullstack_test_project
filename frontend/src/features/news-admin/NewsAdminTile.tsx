@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { assignPendingBatchTopics, collectNewsFromRss, deleteAllNewsArticles, loadNewsSnapshot } from '../../shared/api/news';
+import { assignPendingBatchTopics, collectNewsFromRss, deleteAllNewsArticles, getAssignTopicsStatus, loadNewsSnapshot } from '../../shared/api/news';
 import './news-admin.css';
 
 type NewsAdminTileProps = {
@@ -88,14 +88,26 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
     setIsAssigning(true);
     setMessage(null);
     try {
-      const result = await assignPendingBatchTopics();
-      if (result.batches_processed === 0) {
+      let status = await assignPendingBatchTopics();
+      while (status.state === 'running') {
+        await new Promise((resolve) => { setTimeout(resolve, 7_000); });
+        status = await getAssignTopicsStatus();
+      }
+      if (status.state === 'failed') {
+        const text = status.error?.startsWith('Сервис разметки')
+          ? status.error
+          : 'Не удалось разметить пачку. Попробуйте ещё раз.';
+        setMessage({ kind: 'error', text });
+      } else if (status.batches_processed === 0) {
         setMessage({ kind: 'success', text: 'Новостей без разметки нет.' });
       } else {
+        const remaining = status.pending_remaining === null
+          ? ''
+          : `, осталось без разметки ${status.pending_remaining}`;
         setMessage({
           kind: 'success',
-          text: `Пачка размечена: обновлено статей ${result.articles_updated}, осталось без `
-            + `разметки ${result.pending_remaining}. Лента ниже обновится.`,
+          text: `Пачка размечена: обновлено статей ${status.articles_updated}${remaining}. `
+            + 'Лента ниже обновится.',
         });
         onNewsChanged();
       }

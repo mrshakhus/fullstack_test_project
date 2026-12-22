@@ -77,11 +77,19 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
   managementLoad?: (route: Route) => Promise<void>;
   managementCollect?: (route: Route) => Promise<void>;
   managementAssign?: (route: Route) => Promise<void>;
+  managementAssignStatus?: (route: Route) => Promise<void>;
 } = {}) {
   const newsRequests: string[] = [];
   await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
+    const isManagementAssignStatus = pathname === '/api/news/management/assign-topics/status'
+      && request.method() === 'GET';
+    if (isManagementAssignStatus) {
+      if (options.managementAssignStatus) await options.managementAssignStatus(route);
+      else await route.abort();
+      return;
+    }
     const isManagementAssign = pathname === '/api/news/management/assign-topics'
       && request.method() === 'POST';
     if (isManagementAssign) {
@@ -972,18 +980,29 @@ for (const [status, message] of [
 }
 
 test('служебная плитка размечает одну пачку из RSS и обновляет ленту', async ({ page }) => {
-  const assignResponse = pauseResponse();
   let assignRequests = 0;
+  let statusRequests = 0;
   const requests = await stubApi(page, (route) => route.fulfill({ json: {
     ...emptyNews, items: [first],
   } satisfies NewsRead }), {
     managementAssign: async (route) => {
       assignRequests += 1;
-      await assignResponse.wait;
+      await route.fulfill({ status: 202, json: {
+        state: 'running',
+        batches_processed: 0,
+        articles_updated: 0,
+        pending_remaining: null,
+        error: null,
+      } });
+    },
+    managementAssignStatus: async (route) => {
+      statusRequests += 1;
       await route.fulfill({ json: {
+        state: 'succeeded',
         batches_processed: 1,
         articles_updated: 20,
         pending_remaining: 5,
+        error: null,
       } });
     },
   });
@@ -1000,33 +1019,64 @@ test('служебная плитка размечает одну пачку и�
   );
   await expect(adminTile.getByRole('button', { name: 'Размечаем пачку…' })).toBeDisabled();
   await expect(adminTile.getByRole('button', { name: 'Удалить все новости' })).toBeDisabled();
-  assignResponse.release();
   await expect(adminTile.getByRole('status')).toHaveText(
     'Пачка размечена: обновлено статей 20, осталось без разметки 5. Лента ниже обновится.',
+    { timeout: 15_000 },
   );
   await expect(page.getByRole('link')).toHaveText(first.title);
   expect(assignRequests).toBe(1);
+  expect(statusRequests).toBe(1);
   expect(requests).toEqual([newsPath, newsPath]);
 });
 
-for (const [status, message] of [
-  [503, 'Сервис разметки не настроен.'],
-  [502, 'Сервис разметки Cloudflare временно недоступен.'],
-] as const) {
-  test(`служебная плитка показывает ошибку разметки при ответе ${status}`, async ({ page }) => {
-    await stubApi(page, (route) => route.fulfill({ json: {
-      ...emptyNews, items: [first],
-    } satisfies NewsRead }), {
-      managementAssign: async (route) => {
-        await route.fulfill({ status, json: { detail: 'Ошибка разметки' } });
-      },
-    });
-
-    await page.goto('/');
-    const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
-
-    await adminTile.getByRole('button', { name: 'Разметить пачку' }).click();
-
-    await expect(adminTile.getByRole('alert')).toHaveText(message);
+test('служебная плитка показывает ошибку разметки при ответе 503', async ({ page }) => {
+  await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: [first],
+  } satisfies NewsRead }), {
+    managementAssign: async (route) => {
+      await route.fulfill({ status: 503, json: { detail: 'Ошибка разметки' } });
+    },
   });
-}
+
+  await page.goto('/');
+  const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+
+  await adminTile.getByRole('button', { name: 'Разметить пачку' }).click();
+
+  await expect(adminTile.getByRole('alert')).toHaveText('Сервис разметки не настроен.');
+});
+
+test('служебная плитка показывает ошибку разметки Cloudflare из статуса задачи', async ({ page }) => {
+  await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: [first],
+  } satisfies NewsRead }), {
+    managementAssign: async (route) => {
+      await route.fulfill({ status: 202, json: {
+        state: 'running',
+        batches_processed: 0,
+        articles_updated: 0,
+        pending_remaining: null,
+        error: null,
+      } });
+    },
+    managementAssignStatus: async (route) => {
+      await route.fulfill({ json: {
+        state: 'failed',
+        batches_processed: 0,
+        articles_updated: 0,
+        pending_remaining: 20,
+        error: 'Сервис разметки Cloudflare временно недоступен',
+      } });
+    },
+  });
+
+  await page.goto('/');
+  const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+
+  await adminTile.getByRole('button', { name: 'Разметить пачку' }).click();
+
+  await expect(adminTile.getByRole('alert')).toHaveText(
+    'Сервис разметки Cloudflare временно недоступен',
+    { timeout: 15_000 },
+  );
+});

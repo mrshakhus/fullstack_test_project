@@ -7,6 +7,7 @@ import type {
   NewsAdaptationRead,
   NewsAssignTopicsResult,
   NewsCollectResult,
+  GetAssignTopicsStatusApiNewsManagementAssignTopicsStatusGetData,
   NewsFeed,
   NewsItem,
   NewsRatingValue,
@@ -29,6 +30,8 @@ const collectPath: CollectNewsFromRssApiNewsManagementCollectPostData['url'] =
   '/api/news/management/collect';
 const assignTopicsPath: AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostData['url'] =
   '/api/news/management/assign-topics';
+const assignTopicsStatusPath: GetAssignTopicsStatusApiNewsManagementAssignTopicsStatusGetData['url'] =
+  '/api/news/management/assign-topics/status';
 const maxCandidates = 120;
 const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -218,25 +221,38 @@ export async function collectNewsFromRss(): Promise<NewsCollectResult> {
 
 function isAssignTopicsResult(value: unknown): value is NewsAssignTopicsResult {
   return isRecord(value)
+    && (value.state === 'idle' || value.state === 'running'
+      || value.state === 'succeeded' || value.state === 'failed')
     && typeof value.batches_processed === 'number'
     && Number.isInteger(value.batches_processed)
     && value.batches_processed >= 0
     && typeof value.articles_updated === 'number'
     && Number.isInteger(value.articles_updated)
     && value.articles_updated >= 0
-    && typeof value.pending_remaining === 'number'
-    && Number.isInteger(value.pending_remaining)
-    && value.pending_remaining >= 0;
+    && (value.pending_remaining === null
+      || (typeof value.pending_remaining === 'number'
+        && Number.isInteger(value.pending_remaining)
+        && value.pending_remaining >= 0))
+    && (value.error === null || typeof value.error === 'string');
 }
 
 export async function assignPendingBatchTopics(): Promise<NewsAssignTopicsResult> {
-  const response = await apiRequest(assignTopicsPath, { method: 'POST' }, 150_000);
+  const response = await apiRequest(assignTopicsPath, { method: 'POST' });
   if (response.status === 503) {
     throw new Error('Сервис разметки не настроен.');
   }
-  if (response.status === 502) {
-    throw new Error('Сервис разметки Cloudflare временно недоступен.');
+  if (response.status !== 202) {
+    throw new Error(`News API returned HTTP ${response.status}`);
   }
+  const result: unknown = await response.json();
+  if (!isAssignTopicsResult(result)) {
+    throw new Error('Invalid news API response');
+  }
+  return result;
+}
+
+export async function getAssignTopicsStatus(): Promise<NewsAssignTopicsResult> {
+  const response = await apiRequest(assignTopicsStatusPath);
   if (response.status !== 200) {
     throw new Error(`News API returned HTTP ${response.status}`);
   }

@@ -1,5 +1,7 @@
 import asyncio
+import logging
 import re
+from dataclasses import dataclass, field
 from pathlib import Path
 from uuid import UUID
 
@@ -18,6 +20,7 @@ from app.api.news.schemas import (
     FeedStatus,
     NewsAdaptationRead,
     NewsAssignTopicsResult,
+    NewsAssignTopicsState,
     NewsCollectResult,
     NewsFeed,
     NewsItem,
@@ -42,6 +45,20 @@ _MAX_CANDIDATES_PER_FEED = 20
 _FEED_IDS = tuple(feed.id for feed in FEEDS)
 NEWS_SNAPSHOT_PATH = Path("news_snapshot.sql")
 _SNAPSHOT_TABLES = ("news_articles", "news_article_feeds", "news_feed_statuses")
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class NewsLabelingJob:
+    """In-memory состояние одной фоновой пачки разметки; не переживает перезапуск процесса."""
+
+    state: NewsAssignTopicsState = NewsAssignTopicsState.IDLE
+    batches_processed: int = 0
+    articles_updated: int = 0
+    pending_remaining: int | None = None
+    error: str | None = None
+    task: asyncio.Task[None] | None = field(default=None, repr=False, compare=False)
 
 
 class NewsProfileNotFoundError(LookupError):
@@ -343,17 +360,43 @@ class NewsService:
             unavailable_feeds=list(collection.unavailable_feeds),
         )
 
-    async def assign_pending_batch_topics(
+    async def start_assign_pending_batch_topics(
         self,
         session_maker: async_sessionmaker[AsyncSession],
         account_id: str,
         api_token: SecretStr,
+        job: NewsLabelingJob,
     ) -> NewsAssignTopicsResult:
-        """Размечает одну старейшую пачку ожидающих статей через Workers AI.
+        """Запускает фоновую разметку одной пачки или возвращает уже running задачу.
 
-        Транзакцией владеет сборщик разметки; при ошибке внешнего сервиса
-        статьи остаются неразмеченными для повторной попытки.
+        Проверка состояния и создание задачи происходят без await между ними,
+        поэтому два одновременных запроса не породят вторую пачку в Workers AI.
         """
+        if job.state == NewsAssignTopicsState.RUNNING:
+            return self._assign_topics_snapshot(job)
+        job.state = NewsAssignTopicsState.RUNNING
+        job.batches_processed = 0
+        job.articles_updated = 0
+        job.pending_remaining = None
+        job.error = None
+        job.task = asyncio.create_task(
+            self._run_assign_topics_job(session_maker, account_id, api_token, job)
+        )
+        return self._assign_topics_snapshot(job)
+
+    async def get_assign_topics_status(self, job: NewsLabelingJob) -> NewsAssignTopicsResult:
+        """Возвращает состояние фоновой разметки; в idle остаток считается по базе."""
+        if job.state == NewsAssignTopicsState.IDLE:
+            job.pending_remaining = await self._count_pending_topics(self.session)
+        return self._assign_topics_snapshot(job)
+
+    async def _run_assign_topics_job(
+        self,
+        session_maker: async_sessionmaker[AsyncSession],
+        account_id: str,
+        api_token: SecretStr,
+        job: NewsLabelingJob,
+    ) -> None:
         try:
             async with create_cloudflare_client() as client:
                 assignment = await assign_pending_news_topics(
@@ -363,15 +406,68 @@ class NewsService:
                     api_token=api_token,
                     max_batches=1,
                 )
-        except CloudflareNewsTopicError as error:
-            raise NewsLabelingUnavailableError() from error
-        pending_remaining = await self.session.scalar(
+        except CloudflareNewsTopicError:
+            await self._finish_assign_job(
+                job,
+                session_maker,
+                state=NewsAssignTopicsState.FAILED,
+                error=NewsLabelingUnavailableError.public_message,
+            )
+        except Exception:
+            logger.exception("News labeling job failed")
+            await self._finish_assign_job(
+                job,
+                session_maker,
+                state=NewsAssignTopicsState.FAILED,
+                error=NewsLabelingUnavailableError.public_message,
+            )
+        else:
+            await self._finish_assign_job(
+                job,
+                session_maker,
+                state=NewsAssignTopicsState.SUCCEEDED,
+                batches_processed=assignment.batches_processed,
+                articles_updated=assignment.articles_updated,
+            )
+        finally:
+            job.task = None
+
+    async def _finish_assign_job(
+        self,
+        job: NewsLabelingJob,
+        session_maker: async_sessionmaker[AsyncSession],
+        *,
+        state: NewsAssignTopicsState,
+        error: str | None = None,
+        batches_processed: int = 0,
+        articles_updated: int = 0,
+    ) -> None:
+        """Фиксирует итог задачи; остаток без разметки считается до смены состояния."""
+        job.batches_processed = batches_processed
+        job.articles_updated = articles_updated
+        job.error = error
+        try:
+            async with session_maker() as session:
+                job.pending_remaining = await self._count_pending_topics(session)
+        except Exception:
+            logger.exception("Failed to count pending news topics after labeling job")
+        job.state = state
+
+    @staticmethod
+    async def _count_pending_topics(session: AsyncSession) -> int:
+        count = await session.scalar(
             select(func.count()).select_from(NewsArticle).where(NewsArticle.news_topics.is_(None))
         )
+        return count or 0
+
+    @staticmethod
+    def _assign_topics_snapshot(job: NewsLabelingJob) -> NewsAssignTopicsResult:
         return NewsAssignTopicsResult(
-            batches_processed=assignment.batches_processed,
-            articles_updated=assignment.articles_updated,
-            pending_remaining=pending_remaining or 0,
+            state=job.state,
+            batches_processed=job.batches_processed,
+            articles_updated=job.articles_updated,
+            pending_remaining=job.pending_remaining,
+            error=job.error,
         )
 
     async def _lock_profile(self, guest_id: UUID) -> UUID:

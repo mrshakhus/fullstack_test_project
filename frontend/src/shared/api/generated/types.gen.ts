@@ -108,9 +108,10 @@ export type NewsAdaptationRead = {
 /**
  * NewsAssignTopicsResult
  *
- * Итог одной пачки разметки, отправленной в Workers AI.
+ * Состояние фоновой разметки одной пачки через Workers AI.
  */
 export type NewsAssignTopicsResult = {
+    state: NewsAssignTopicsState;
     /**
      * Batches Processed
      */
@@ -122,8 +123,19 @@ export type NewsAssignTopicsResult = {
     /**
      * Pending Remaining
      */
-    pending_remaining: number;
+    pending_remaining: number | null;
+    /**
+     * Error
+     */
+    error: string | null;
 };
+
+/**
+ * NewsAssignTopicsState
+ *
+ * Стадии фоновой задачи разметки одной пачки.
+ */
+export type NewsAssignTopicsState = 'idle' | 'running' | 'succeeded' | 'failed';
 
 /**
  * NewsCollectResult
@@ -905,10 +917,6 @@ export type AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostErrors = {
      */
     403: unknown;
     /**
-     * Сервис разметки Cloudflare временно недоступен
-     */
-    502: unknown;
-    /**
      * Сервис разметки не настроен
      */
     503: unknown;
@@ -918,7 +926,30 @@ export type AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostResponses =
     /**
      * Successful Response
      */
-    200: NewsAssignTopicsResult;
+    202: NewsAssignTopicsResult;
 };
 
 export type AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostResponse = AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostResponses[keyof AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostResponses];
+
+export type GetAssignTopicsStatusApiNewsManagementAssignTopicsStatusGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/news/management/assign-topics/status';
+};
+
+export type GetAssignTopicsStatusApiNewsManagementAssignTopicsStatusGetErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+};
+
+export type GetAssignTopicsStatusApiNewsManagementAssignTopicsStatusGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: NewsAssignTopicsResult;
+};
+
+export type GetAssignTopicsStatusApiNewsManagementAssignTopicsStatusGetResponse = GetAssignTopicsStatusApiNewsManagementAssignTopicsStatusGetResponses[keyof GetAssignTopicsStatusApiNewsManagementAssignTopicsStatusGetResponses];

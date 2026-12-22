@@ -90,9 +90,20 @@ class NewsCollectResult(BaseModel):
     unavailable_feeds: list[str]
 
 
-class NewsAssignTopicsResult(BaseModel):
-    """Итог одной пачки разметки, отправленной в Workers AI."""
+class NewsAssignTopicsState(StrEnum):
+    """Стадии фоновой задачи разметки одной пачки."""
 
+    IDLE = auto()
+    RUNNING = auto()
+    SUCCEEDED = auto()
+    FAILED = auto()
+
+
+class NewsAssignTopicsResult(BaseModel):
+    """Состояние фоновой разметки одной пачки через Workers AI."""
+
+    state: NewsAssignTopicsState
     batches_processed: int
     articles_updated: int
-    pending_remaining: int
+    pending_remaining: int | None
+    error: str | None

@@ -1,3 +1,4 @@
+import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
@@ -19,7 +20,8 @@ from app.api.news.feeds import (
     SCIENCEDAILY_HEALTH_FEED,
     SCIENCEDAILY_SCIENCE_FEED,
 )
-from app.api.news.schemas import FeedStatus, NewsRatingValue
+from app.api.news.ingestion import NewsTopicAssignmentResult
+from app.api.news.schemas import FeedStatus, NewsAssignTopicsState, NewsRatingValue
 from app.config.base import ApiSettings, Settings
 from app.db.models import (
     Habit,
@@ -42,6 +44,7 @@ _MANAGEMENT_ARTICLES_PATH = "/api/news/management/articles"
 _LOAD_SNAPSHOT_PATH = "/api/news/management/load-snapshot"
 _COLLECT_PATH = "/api/news/management/collect"
 _ASSIGN_TOPICS_PATH = "/api/news/management/assign-topics"
+_ASSIGN_TOPICS_STATUS_PATH = f"{_ASSIGN_TOPICS_PATH}/status"
 _DEFAULT_PUBLISHED_AT = datetime(2026, 12, 12, 8, tzinfo=UTC)
 
 
@@ -211,6 +214,20 @@ def _patch_cloudflare_client(
         return httpx.AsyncClient(transport=httpx.MockTransport(respond))
 
     monkeypatch.setattr(news_service, "create_cloudflare_client", create_client)
+
+
+async def _wait_for_assign_status(
+    client: httpx.AsyncClient, state: NewsAssignTopicsState
+) -> dict[str, object]:
+    """Опрашивает статус фоновой разметки до нужного состояния с коротким ограничением."""
+    for _ in range(100):
+        response = await client.get(_ASSIGN_TOPICS_STATUS_PATH, headers={"Origin": _ORIGIN})
+        assert response.status_code == 200
+        payload: dict[str, object] = response.json()
+        if payload["state"] == state:
+            return payload
+        await asyncio.sleep(0.05)
+    raise AssertionError(f"Assign-topics job did not reach state {state}")
 
 
 def _rss_xml(items: list[tuple[str, str]]) -> str:
@@ -596,18 +613,29 @@ async def test_assign_topics_labels_only_first_pending_batch(
     """
     await _start_session(cloudflare_client)
     article_ids = await _store_pending_articles(
-        session_factory, article_urls, MAX_TITLE_BATCH_SIZE + 1)
+        session_factory, article_urls, MAX_TITLE_BATCH_SIZE + 1
+    )
     requests: list[dict[str, object]] = []
     _patch_cloudflare_client(monkeypatch, requests=requests)
 
     response = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
 
-    assert response.status_code == 200
+    assert response.status_code == 202
     assert response.headers["cache-control"] == "no-store"
     assert response.json() == {
+        "state": NewsAssignTopicsState.RUNNING,
+        "batches_processed": 0,
+        "articles_updated": 0,
+        "pending_remaining": None,
+        "error": None,
+    }
+    status = await _wait_for_assign_status(cloudflare_client, NewsAssignTopicsState.SUCCEEDED)
+    assert status == {
+        "state": NewsAssignTopicsState.SUCCEEDED,
         "batches_processed": 1,
         "articles_updated": MAX_TITLE_BATCH_SIZE,
         "pending_remaining": 1,
+        "error": None,
     }
     assert len(requests) == 1
     assert requests[0]["authorization"] == "Bearer test-token"
@@ -632,11 +660,14 @@ async def test_assign_topics_without_pending_returns_zeros_without_http(
 
     response = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
 
-    assert response.status_code == 200
-    assert response.json() == {
+    assert response.status_code == 202
+    status = await _wait_for_assign_status(cloudflare_client, NewsAssignTopicsState.SUCCEEDED)
+    assert status == {
+        "state": NewsAssignTopicsState.SUCCEEDED,
         "batches_processed": 0,
         "articles_updated": 0,
         "pending_remaining": 0,
+        "error": None,
     }
     assert requests == []
 
@@ -663,20 +694,28 @@ async def test_assign_topics_without_cloudflare_settings_returns_503_without_cli
     assert article is not None and article.news_topics is None
 
 
-async def test_assign_topics_cloudflare_failure_returns_502_and_keeps_pending(
+async def test_assign_topics_cloudflare_failure_marks_job_failed_and_keeps_pending(
     cloudflare_client: httpx.AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
     article_urls: set[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Сбой Workers AI даёт 502, а статьи остаются неразмеченными для повторной попытки."""
+    """Сбой Workers AI переводит задачу в failed, а статьи остаются неразмеченными для повтора."""
     await _start_session(cloudflare_client)
     article_ids = await _store_pending_articles(session_factory, article_urls, 2)
     _patch_cloudflare_client(monkeypatch, failing=True)
 
     response = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
 
-    assert response.status_code == 502
+    assert response.status_code == 202
+    status = await _wait_for_assign_status(cloudflare_client, NewsAssignTopicsState.FAILED)
+    assert status == {
+        "state": NewsAssignTopicsState.FAILED,
+        "batches_processed": 0,
+        "articles_updated": 0,
+        "pending_remaining": 2,
+        "error": news_service.NewsLabelingUnavailableError.public_message,
+    }
     async with session_factory() as reader:
         topics = list(
             await reader.scalars(
@@ -719,3 +758,47 @@ async def test_assign_topics_rejects_foreign_origin(
     async with session_factory() as reader:
         article = await reader.get(NewsArticle, article_ids[0])
     assert article is not None and article.news_topics is None
+
+
+async def test_assign_topics_duplicate_start_while_running_does_not_launch_second_job(
+    cloudflare_client: httpx.AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Повторный POST во время работы возвращает running и не запускает вторую пачку."""
+    await _start_session(cloudflare_client)
+    await _store_pending_articles(session_factory, article_urls, 1)
+    started = asyncio.Event()
+    release = asyncio.Event()
+    calls: list[int | None] = []
+
+    async def fake_assign(
+        *_args: object, max_batches: int | None = None, **_kwargs: object
+    ) -> NewsTopicAssignmentResult:
+        calls.append(max_batches)
+        started.set()
+        await release.wait()
+        return NewsTopicAssignmentResult(batches_processed=1, articles_updated=1)
+
+    monkeypatch.setattr(news_service, "assign_pending_news_topics", fake_assign)
+
+    first = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
+    await started.wait()
+    second = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
+
+    assert first.status_code == 202
+    assert second.status_code == 202
+    assert second.json()["state"] == NewsAssignTopicsState.RUNNING
+    assert calls == [1]
+    status_response = await cloudflare_client.get(
+        _ASSIGN_TOPICS_STATUS_PATH, headers={"Origin": _ORIGIN}
+    )
+    assert status_response.status_code == 200
+    assert status_response.json()["state"] == NewsAssignTopicsState.RUNNING
+    assert status_response.json()["pending_remaining"] is None
+
+    release.set()
+    status = await _wait_for_assign_status(cloudflare_client, NewsAssignTopicsState.SUCCEEDED)
+    assert status["articles_updated"] == 1
+    assert calls == [1]

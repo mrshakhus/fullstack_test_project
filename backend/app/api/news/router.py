@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.guest_session.dependencies import read_guest_id, require_guest_id, require_same_origin
@@ -17,7 +17,7 @@ from app.api.news.service import (
     NewsArticleWithoutTopicsError,
     NewsCloudflareNotConfiguredError,
     NewsCollectionUnavailableError,
-    NewsLabelingUnavailableError,
+    NewsLabelingJob,
     NewsProfileNotFoundError,
     NewsService,
     NewsSnapshotNotEmptyError,
@@ -168,13 +168,22 @@ async def collect_news_from_rss(
         raise HTTPException(status_code=502, detail=str(error)) from error
 
 
+def get_news_labeling_job(request: Request) -> NewsLabelingJob:
+    """Возвращает единое in-memory состояние фоновой разметки приложения."""
+    job = getattr(request.app.state, "news_labeling_job", None)
+    if not isinstance(job, NewsLabelingJob):
+        job = NewsLabelingJob()
+        request.app.state.news_labeling_job = job
+    return job
+
+
 @router.post(
     "/management/assign-topics",
+    status_code=202,
     dependencies=[Depends(require_same_origin), Depends(require_guest_id)],
     responses={
         401: GUEST_SESSION_REQUIRED,
         403: ORIGIN_FORBIDDEN,
-        502: {"description": NewsLabelingUnavailableError.public_message},
         503: {"description": NewsCloudflareNotConfiguredError.public_message},
     },
 )
@@ -182,14 +191,25 @@ async def assign_pending_batch_topics(
     session: AsyncSession = Depends(get_async_session),
     session_maker: async_sessionmaker[AsyncSession] = Depends(get_async_session_maker),
     settings: ApiSettings = Depends(get_api_settings),
+    job: NewsLabelingJob = Depends(get_news_labeling_job),
 ) -> NewsAssignTopicsResult:
     if settings.cloudflare_account_id is None or settings.cloudflare_api_token is None:
         raise HTTPException(status_code=503, detail=NewsCloudflareNotConfiguredError.public_message)
-    try:
-        return await NewsService(session).assign_pending_batch_topics(
-            session_maker,
-            account_id=settings.cloudflare_account_id,
-            api_token=settings.cloudflare_api_token,
-        )
-    except NewsLabelingUnavailableError as error:
-        raise HTTPException(status_code=502, detail=str(error)) from error
+    return await NewsService(session).start_assign_pending_batch_topics(
+        session_maker,
+        account_id=settings.cloudflare_account_id,
+        api_token=settings.cloudflare_api_token,
+        job=job,
+    )
+
+
+@router.get(
+    "/management/assign-topics/status",
+    dependencies=[Depends(require_guest_id)],
+    responses={401: GUEST_SESSION_REQUIRED},
+)
+async def get_assign_topics_status(
+    session: AsyncSession = Depends(get_async_session),
+    job: NewsLabelingJob = Depends(get_news_labeling_job),
+) -> NewsAssignTopicsResult:
+    return await NewsService(session).get_assign_topics_status(job)
