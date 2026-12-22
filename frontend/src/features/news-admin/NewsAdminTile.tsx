@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { collectNewsFromRss, deleteAllNewsArticles, loadNewsSnapshot } from '../../shared/api/news';
+import { assignPendingBatchTopics, collectNewsFromRss, deleteAllNewsArticles, loadNewsSnapshot } from '../../shared/api/news';
 import './news-admin.css';
 
 type NewsAdminTileProps = {
@@ -14,8 +14,9 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
   const [isDeleting, setIsDeleting] = useState(false);
   const [isLoadingSnapshot, setIsLoadingSnapshot] = useState(false);
   const [isCollecting, setIsCollecting] = useState(false);
+  const [isAssigning, setIsAssigning] = useState(false);
   const [message, setMessage] = useState<ActionMessage | null>(null);
-  const isBusy = isDeleting || isLoadingSnapshot || isCollecting;
+  const isBusy = isDeleting || isLoadingSnapshot || isCollecting || isAssigning;
 
   async function handleConfirmDelete() {
     setIsDeleting(true);
@@ -83,6 +84,33 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
     }
   }
 
+  async function handleAssignTopics() {
+    setIsAssigning(true);
+    setMessage(null);
+    try {
+      const result = await assignPendingBatchTopics();
+      if (result.batches_processed === 0) {
+        setMessage({ kind: 'success', text: 'Новостей без разметки нет.' });
+      } else {
+        setMessage({
+          kind: 'success',
+          text: `Пачка размечена: обновлено статей ${result.articles_updated}, осталось без `
+            + `разметки ${result.pending_remaining}. Лента ниже обновится.`,
+        });
+        onNewsChanged();
+      }
+    } catch (error) {
+      const knownMessage = error instanceof Error
+        && error.message.startsWith('Сервис разметки');
+      setMessage({
+        kind: 'error',
+        text: knownMessage ? error.message : 'Не удалось разметить пачку. Попробуйте ещё раз.',
+      });
+    } finally {
+      setIsAssigning(false);
+    }
+  }
+
   return (
     <section className="dashboard-tile dashboard-news-admin" aria-labelledby="news-admin-title">
       <h2 id="news-admin-title">
@@ -91,7 +119,7 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
       <p className="dashboard-note">
         Служебная плитка: удаление затронет все статьи в базе, их отметки и адаптацию.
         Профили и привычки сохранятся. Дамп и сбор из RSS можно выполнить, только когда
-        новостей в базе нет.
+        новостей в базе нет. Разметка выполняется по одной пачке до 20 статей за нажатие.
       </p>
       {!canManage && (
         <p className="dashboard-note">Сначала откроется гостевая сессия — тогда плитка станет активной.</p>
@@ -132,6 +160,14 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
             >
               {isCollecting ? 'Собираем из RSS…' : 'Собрать из RSS'}
             </button>
+            <button
+              type="button"
+              className="dashboard-button"
+              disabled={!canManage || isBusy}
+              onClick={() => void handleAssignTopics()}
+            >
+              {isAssigning ? 'Размечаем пачку…' : 'Разметить пачку'}
+            </button>
           </>
         )}
         {isConfirming && (
@@ -163,6 +199,12 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
       {isCollecting && (
         <p role="status" className="dashboard-note">
           Собираем новости из RSS… Обычно несколько секунд; при недоступных источниках — до ~40 секунд.
+        </p>
+      )}
+      {isAssigning && (
+        <p role="status" className="dashboard-note">
+          Размечаем до 20 заголовков через Workers AI… В среднем занимает около 25 секунд;
+          при сбоях сервиса — до ~2 минут.
         </p>
       )}
     </section>

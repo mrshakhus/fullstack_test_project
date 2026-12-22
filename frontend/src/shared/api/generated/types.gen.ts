@@ -106,6 +106,26 @@ export type NewsAdaptationRead = {
 };
 
 /**
+ * NewsAssignTopicsResult
+ *
+ * Итог одной пачки разметки, отправленной в Workers AI.
+ */
+export type NewsAssignTopicsResult = {
+    /**
+     * Batches Processed
+     */
+    batches_processed: number;
+    /**
+     * Articles Updated
+     */
+    articles_updated: number;
+    /**
+     * Pending Remaining
+     */
+    pending_remaining: number;
+};
+
+/**
  * NewsCollectResult
  *
  * Итог одного прохода сбора RSS: прочитанные ленты и добавленные статьи.
@@ -867,3 +887,38 @@ export type CollectNewsFromRssApiNewsManagementCollectPostResponses = {
 };
 
 export type CollectNewsFromRssApiNewsManagementCollectPostResponse = CollectNewsFromRssApiNewsManagementCollectPostResponses[keyof CollectNewsFromRssApiNewsManagementCollectPostResponses];
+
+export type AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/news/management/assign-topics';
+};
+
+export type AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Сервис разметки Cloudflare временно недоступен
+     */
+    502: unknown;
+    /**
+     * Сервис разметки не настроен
+     */
+    503: unknown;
+};
+
+export type AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: NewsAssignTopicsResult;
+};
+
+export type AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostResponse = AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostResponses[keyof AssignPendingBatchTopicsApiNewsManagementAssignTopicsPostResponses];

@@ -119,7 +119,7 @@ class NewsCloudflareNotConfiguredError(RuntimeError):
 class NewsLabelingUnavailableError(RuntimeError):
     """Workers AI не выполнил разметку пачки."""
 
-    public_message = "Сервис разметки временно недоступен"
+    public_message = "Сервис разметки Cloudflare временно недоступен"
 
     def __init__(self) -> None:
         super().__init__(self.public_message)

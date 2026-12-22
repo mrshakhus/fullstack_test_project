@@ -76,11 +76,19 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
   managementDelete?: (route: Route) => Promise<void>;
   managementLoad?: (route: Route) => Promise<void>;
   managementCollect?: (route: Route) => Promise<void>;
+  managementAssign?: (route: Route) => Promise<void>;
 } = {}) {
   const newsRequests: string[] = [];
   await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
+    const isManagementAssign = pathname === '/api/news/management/assign-topics'
+      && request.method() === 'POST';
+    if (isManagementAssign) {
+      if (options.managementAssign) await options.managementAssign(route);
+      else await route.abort();
+      return;
+    }
     const isManagementCollect = pathname === '/api/news/management/collect'
       && request.method() === 'POST';
     if (isManagementCollect) {
@@ -244,6 +252,11 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
       .getByRole('button', { name: 'Собрать из RSS' });
     await expect(collectFromRss).toBeFocused();
     await expect(collectFromRss).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Tab');
+    const assignTopics = page.getByRole('region', { name: /Проверка новостей/ })
+      .getByRole('button', { name: 'Разметить пачку' });
+    await expect(assignTopics).toBeFocused();
+    await expect(assignTopics).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Tab');
     await expect(links.first()).toBeFocused();
     await expect(links.first()).toHaveCSS('outline-style', 'solid');
@@ -953,6 +966,66 @@ for (const [status, message] of [
     const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
 
     await adminTile.getByRole('button', { name: 'Собрать из RSS' }).click();
+
+    await expect(adminTile.getByRole('alert')).toHaveText(message);
+  });
+}
+
+test('служебная плитка размечает одну пачку из RSS и обновляет ленту', async ({ page }) => {
+  const assignResponse = pauseResponse();
+  let assignRequests = 0;
+  const requests = await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: [first],
+  } satisfies NewsRead }), {
+    managementAssign: async (route) => {
+      assignRequests += 1;
+      await assignResponse.wait;
+      await route.fulfill({ json: {
+        batches_processed: 1,
+        articles_updated: 20,
+        pending_remaining: 5,
+      } });
+    },
+  });
+
+  await page.goto('/');
+  const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+  const assignButton = adminTile.getByRole('button', { name: 'Разметить пачку' });
+
+  await assignButton.click();
+
+  await expect(adminTile.getByRole('status')).toHaveText(
+    'Размечаем до 20 заголовков через Workers AI… В среднем занимает около 25 секунд; '
+    + 'при сбоях сервиса — до ~2 минут.',
+  );
+  await expect(adminTile.getByRole('button', { name: 'Размечаем пачку…' })).toBeDisabled();
+  await expect(adminTile.getByRole('button', { name: 'Удалить все новости' })).toBeDisabled();
+  assignResponse.release();
+  await expect(adminTile.getByRole('status')).toHaveText(
+    'Пачка размечена: обновлено статей 20, осталось без разметки 5. Лента ниже обновится.',
+  );
+  await expect(page.getByRole('link')).toHaveText(first.title);
+  expect(assignRequests).toBe(1);
+  expect(requests).toEqual([newsPath, newsPath]);
+});
+
+for (const [status, message] of [
+  [503, 'Сервис разметки не настроен.'],
+  [502, 'Сервис разметки Cloudflare временно недоступен.'],
+] as const) {
+  test(`служебная плитка показывает ошибку разметки при ответе ${status}`, async ({ page }) => {
+    await stubApi(page, (route) => route.fulfill({ json: {
+      ...emptyNews, items: [first],
+    } satisfies NewsRead }), {
+      managementAssign: async (route) => {
+        await route.fulfill({ status, json: { detail: 'Ошибка разметки' } });
+      },
+    });
+
+    await page.goto('/');
+    const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+
+    await adminTile.getByRole('button', { name: 'Разметить пачку' }).click();
 
     await expect(adminTile.getByRole('alert')).toHaveText(message);
   });
