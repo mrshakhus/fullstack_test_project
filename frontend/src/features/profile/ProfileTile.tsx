@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import type { NewsTopic, ProfileRead, ZodiacSign } from '../../shared/api/generated/types.gen';
 import { loadGuestProfile, ProfileApiError, saveGuestProfile } from '../../shared/api/profile';
 import { isNewsTopic, newsTopicCodes, newsTopicLabels } from '../../shared/lib/news-topics';
-import { zodiacLabels } from '../../shared/lib/zodiac';
+import { zodiacLabels, zodiacSymbols } from '../../shared/lib/zodiac';
 import './profile.css';
 
 type LoadState =
@@ -72,19 +72,31 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
         <fieldset className="profile-fields" disabled={isSaving}>
           <legend className="profile-section-title">Данные профиля</legend>
 
-          <label className="profile-label" htmlFor="birth-date">Дата рождения</label>
-          <input
-            className="profile-date"
-            id="birth-date"
-            type="date"
-            required
-            max={today}
-            value={birthDate}
-            onChange={(event) => {
-              setBirthDate(event.currentTarget.value);
-              setSaveState({ kind: 'idle' });
-            }}
-          />
+          <div className="profile-birth-row">
+            <div className="profile-birth-field">
+              <label className="profile-label" htmlFor="birth-date">Дата рождения</label>
+              <input
+                className="profile-date"
+                id="birth-date"
+                type="date"
+                required
+                max={today}
+                value={birthDate}
+                onChange={(event) => {
+                  setBirthDate(event.currentTarget.value);
+                  setSaveState({ kind: 'idle' });
+                }}
+              />
+            </div>
+            {savedProfile !== null && (
+              <section className="profile-derived" aria-label="По дате рождения">
+                <dl>
+                  <div><dt>Возраст (полных лет)</dt><dd>{savedProfile.age}</dd></div>
+                  <div><dt>Знак зодиака</dt><dd><span aria-hidden="true">{zodiacSymbols[savedProfile.zodiac_sign]}</span>{' '}{zodiacLabels[savedProfile.zodiac_sign]}</dd></div>
+                </dl>
+              </section>
+            )}
+          </div>
 
           <fieldset className="profile-interests" aria-describedby="interests-hint">
             <legend className="profile-label">Интересы</legend>
@@ -118,17 +130,6 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
         </div>
         {saveState.kind === 'error' && <p className="profile-error" role="alert">{saveState.message}</p>}
       </form>
-
-      {savedProfile !== null && (
-        <section className="profile-card profile-summary" aria-labelledby="profile-summary-title">
-          <h3 className="profile-section-title" id="profile-summary-title">По дате рождения</h3>
-          <p className="profile-note">По последней сохранённой дате.</p>
-          <dl>
-            <div><dt>Возраст (полных лет)</dt><dd>{savedProfile.age}</dd></div>
-            <div><dt>Знак зодиака</dt><dd>{zodiacLabels[savedProfile.zodiac_sign]}</dd></div>
-          </dl>
-        </section>
-      )}
     </div>
   );
 }

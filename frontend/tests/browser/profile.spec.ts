@@ -43,8 +43,8 @@ test('после ошибки сохранения черновик остаёт
 
   await expect(birthDate).toHaveValue('');
   const spaceChoice = page.locator('.profile-choice', { has: space });
-  await expect(spaceChoice).toHaveCSS('min-block-size', '36px');
-  await expect(spaceChoice).toHaveCSS('padding-inline-start', '10px');
+  await expect(spaceChoice).toHaveCSS('min-block-size', '32px');
+  await expect(spaceChoice).toHaveCSS('padding-inline-start', '8.4px');
   await expect(space).not.toBeChecked();
   await expect(summary).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Привычки' }).getByText('Пока нет привычек.', { exact: false })).toBeVisible();
@@ -63,7 +63,10 @@ test('после ошибки сохранения черновик остаёт
   await expect(profile.getByRole('status')).toHaveText('Профиль сохранён.');
   await expect(profile.getByRole('alert')).toHaveCount(0);
   await expect(summary.getByText('26', { exact: true })).toBeVisible();
-  await expect(summary.getByText('Телец', { exact: true })).toBeVisible();
+  await expect(summary.getByText(/Телец/)).toBeVisible();
+  await expect(summary.locator('dd span[aria-hidden="true"]')).toHaveText('\u2649\uFE0E');
+  await expect(summary).toHaveCSS('border-top-width', '1px');
+  await expect(page.getByText('По последней сохранённой дате.')).toHaveCount(0);
   await expect.poll(() => calls.filter((call) => call === newsCall).length).toBe(2);
   expect(calls.filter((call) => call === newsCall)).toEqual([newsCall, newsCall]);
   expect(calls.filter((call) => call === 'GET /api/habits')).toEqual(['GET /api/habits']);
