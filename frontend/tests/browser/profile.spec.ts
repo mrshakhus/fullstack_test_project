@@ -45,6 +45,7 @@ test('после ошибки сохранения черновик остаёт
   const spaceChoice = page.locator('.profile-choice', { has: space });
   await expect(spaceChoice).toHaveCSS('min-block-size', '32px');
   await expect(spaceChoice).toHaveCSS('padding-inline-start', '8.4px');
+  await expect(spaceChoice).toHaveCSS('font-weight', '650');
   await expect(space).not.toBeChecked();
   await expect(page.getByText('Данные профиля', { exact: true })).toHaveCount(0);
   await expect(summary).toHaveCount(0);
