@@ -4,6 +4,7 @@ import type {
   NewsItem,
   NewsRatingValue,
   NewsReasonKind,
+  NewsTopic,
   RssCategory,
 } from '../../shared/api/generated/types.gen';
 import {
@@ -32,7 +33,7 @@ const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' });
 const maxVisibleItems = 20;
 
 type NewsState = { status: 'loading' } | NewsResult;
-type NewsTileProps = { hasSavedProfile: boolean; reloadKey: number };
+type NewsTileProps = { savedProfileInterests?: readonly NewsTopic[]; reloadKey: number };
 
 function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
   if (feeds.length === 0) return null;
@@ -56,7 +57,7 @@ function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
   );
 }
 
-export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
+export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
   const [state, setState] = useState<NewsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [pendingArticleId, setPendingArticleId] = useState<string | null>(null);
@@ -137,6 +138,12 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
   const adaptation = news?.adaptation;
   const hasAdaptation = adaptation !== undefined
     && (adaptation.weights.length > 0 || adaptation.ratings_count > 0);
+  const sortedAdaptationWeights = adaptation
+    ? [...adaptation.weights].sort((left, right) => Math.abs(right.weight) - Math.abs(left.weight))
+    : [];
+  const hasSavedProfile = savedProfileInterests !== undefined;
+  const profileInterestSet = new Set(savedProfileInterests ?? []);
+  const hasProfileInterests = profileInterestSet.size > 0;
   const isUpdating = pendingArticleId !== null || isResetPending;
 
   function previewInfo(articleId: string) {
@@ -246,31 +253,74 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
       )}
       {news && adaptation && hasAdaptation && (
         <div className="news-adaptation">
-          <h3>Адаптация подборки</h3>
-          {adaptation.ratings_count > 0 && <p>Отметок: {adaptation.ratings_count}</p>}
+          <div className="news-adaptation-head">
+            <h3>
+              Адаптация подборки
+              {adaptation.ratings_count > 0 && (
+                <span className="news-adaptation-count"> · Отметок: {adaptation.ratings_count}</span>
+              )}
+            </h3>
+            {hasSavedProfile && (
+              <button
+                type="button"
+                className="dashboard-button news-reset"
+                disabled={isUpdating}
+                onClick={() => void handleReset()}
+              >
+                {isResetPending ? 'Сбрасываем…' : 'Сбросить адаптацию'}
+              </button>
+            )}
+          </div>
           {adaptation.weights.length > 0 && (
             <ul aria-label="Веса тем новостей">
-              {adaptation.weights.map((weight) => (
-                <li key={weight.topic}>
-                  <span>{newsTopicLabels[weight.topic]}</span>
-                  <span>{weight.weight > 0 ? `+${weight.weight}` : weight.weight}</span>
-                </li>
-              ))}
+              {sortedAdaptationWeights.map((weight) => {
+                const isProfileInterest = profileInterestSet.has(weight.topic);
+                const topicContribution = weight.weight + (isProfileInterest ? 2 : 0);
+                const filledDotCount = isProfileInterest
+                  ? topicContribution
+                  : Math.abs(weight.weight);
+                const filledDotClass = !isProfileInterest && weight.weight < 0
+                  ? ' is-negative'
+                  : ' is-positive';
+                return (
+                  <li key={weight.topic}>
+                    <span className="news-adaptation-topic">
+                      {newsTopicLabels[weight.topic]}
+                      {isProfileInterest && (
+                        <span className="news-adaptation-profile-badge">в интересах</span>
+                      )}
+                    </span>
+                    <span
+                      className="news-adaptation-scale"
+                      role="img"
+                      aria-label={`Вклад темы в подборку: ${topicContribution > 0 ? `+${topicContribution}` : topicContribution}`}
+                    >
+                      {Array.from({ length: isProfileInterest ? 4 : 2 }, (_, index) => (
+                        <span
+                          key={index}
+                          aria-hidden="true"
+                          className={`
+                            news-adaptation-dot${index < filledDotCount ? filledDotClass : ''}`}
+                        />
+                      ))}
+                    </span>
+                    <span className="news-adaptation-effect">
+                      {weight.weight > 0 ? 'выше в подборке' : 'ниже в подборке'}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
-          )}
-          {hasSavedProfile && (
-            <button
-              type="button"
-              className="dashboard-button news-reset"
-              disabled={isUpdating}
-              onClick={() => void handleReset()}
-            >
-              {isResetPending ? 'Сбрасываем…' : 'Сбросить адаптацию'}
-            </button>
           )}
         </div>
       )}
       {actionError && <p className="dashboard-error" role="alert">{actionError}</p>}
+      {hasProfileInterests && visibleItems.length > 0 && (
+        <p className="news-topics-legend">
+          <span className="news-topics-legend-sample" aria-hidden="true" />
+          <span>Тема с рамкой — из ваших интересов</span>
+        </p>
+      )}
       {visibleItems.length > 0 && (
         <ol className="news-list" role="list" aria-label="Статьи">
           {visibleItems.map((item) => {
@@ -283,7 +333,14 @@ export function NewsTile({ hasSavedProfile, reloadKey }: NewsTileProps) {
               <li className="news-card" key={item.id}>
                 {item.topics && item.topics.length > 0 && (
                   <p className="news-topics">
-                    {[...new Set(item.topics)].map((topic) => <span key={topic}>{newsTopicLabels[topic]}</span>)}
+                    {[...new Set(item.topics)].map((topic) => (
+                      <span
+                        key={topic}
+                        className={profileInterestSet.has(topic) ? 'is-profile-interest' : undefined}
+                      >
+                        {newsTopicLabels[topic]}
+                      </span>
+                    ))}
                   </p>
                 )}
                 <h3 className="news-title">

@@ -86,7 +86,10 @@ export function DashboardPage() {
           <TarotTile selectedDate={selectedDate} />
         </div>
         <NewsAdminTile canManage={session === 'ready'} onNewsChanged={reloadNews} />
-        <NewsTile hasSavedProfile={savedProfile.kind === 'ready'} reloadKey={newsReloadKey} />
+        <NewsTile
+          savedProfileInterests={savedProfile.kind === 'ready' ? savedProfile.interests : undefined}
+          reloadKey={newsReloadKey}
+        />
       </div>
     </main>
   );

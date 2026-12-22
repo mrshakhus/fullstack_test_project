@@ -181,6 +181,8 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
     await expect(cards.nth(0).getByText('Здоровье, медицина и питание', { exact: true })).toBeVisible();
     await expect(cards.nth(1)).toContainText('NASA · Технологии · 1 марта 2026 г.');
     await expect(cards.nth(1).getByText('Космос и астрономия', { exact: true })).toBeVisible();
+    await expect(tile.getByText(/из ваших интересов/)).toHaveCount(0);
+    await expect(stories.locator('.news-topics span.is-profile-interest')).toHaveCount(0);
     await expect(stories.getByRole('img')).toHaveCount(0);
     await expect(stories.getByRole('time').first()).toHaveAttribute('datetime', first.published_at);
     await expect(page.getByLabel('Дата рождения')).toHaveValue('');
@@ -480,7 +482,7 @@ test('отметка уходит в API, а порядок и состояни�
   };
   const profile: ProfileRead = {
     birth_date: '2000-05-01',
-    interests: [],
+    interests: ['space_and_astronomy'],
     age: 25,
     zodiac_sign: 'taurus',
   };
@@ -550,9 +552,15 @@ test('отметка уходит в API, а порядок и состояни�
   const ratedReasons = ratedCard.getByRole('note', { name: /Причины подбора/ });
   await expect(ratedReasons.getByText('По отметкам «Не интересно»:', { exact: true })).toBeVisible();
   await expect(ratedReasons.getByText('Космос и астрономия', { exact: true })).toBeVisible();
-  await expect(tile.getByText('Отметок: 1', { exact: true })).toBeVisible();
-  await expect(tile.getByRole('list', { name: 'Веса тем новостей' }).getByText('-1', { exact: true }))
+  await expect(tile.getByRole('heading', { name: /Адаптация подборки/ })).toContainText('Отметок: 1');
+  const ratedAdaptationRow = tile.getByRole('list', { name: 'Веса тем новостей' }).getByRole('listitem');
+  await expect(ratedAdaptationRow).toHaveText(/Космос и астрономия.*ниже в подборке/);
+  await expect(ratedAdaptationRow.getByText('в интересах', { exact: true })).toBeVisible();
+  await expect(ratedAdaptationRow.getByRole('img', { name: 'Вклад темы в подборку: +1' }))
     .toBeVisible();
+  await expect(ratedAdaptationRow.locator('.news-adaptation-dot')).toHaveCount(4);
+  await expect(ratedAdaptationRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(1);
+  await expect(ratedAdaptationRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(0);
 
   await ratedCard.getByRole('button', { name: /Ещё действия/ }).click();
   await ratedCard.getByRole('menuitemradio', { name: /Отметить как неинтересную/ }).click();
@@ -592,7 +600,7 @@ test('сброс адаптации очищает сводку, но сохра
   };
   const profile: ProfileRead = {
     birth_date: '2000-05-01',
-    interests: ['space_and_astronomy'],
+    interests: ['space_and_astronomy', 'physics_and_chemistry', 'biology_and_evolution'],
     age: 25,
     zodiac_sign: 'taurus',
   };
@@ -602,7 +610,16 @@ test('сброс адаптации очищает сводку, но сохра
     const items = resetDone ? [interestOnly, first] : [ratedSpace, first];
     const adaptation = resetDone
       ? emptyNews.adaptation
-      : { weights: [{ topic: 'space_and_astronomy' as const, weight: 1 }], ratings_count: 1 };
+      : {
+        weights: [
+          { topic: 'space_and_astronomy' as const, weight: 1 },
+          { topic: 'energy' as const, weight: -2 },
+          { topic: 'physics_and_chemistry' as const, weight: -2 },
+          { topic: 'biology_and_evolution' as const, weight: 2 },
+          { topic: 'history_and_archaeology' as const, weight: 1 },
+        ],
+        ratings_count: 1,
+      };
     await route.fulfill({ json: { ...emptyNews, items, adaptation } });
   }, {
     profile: (route) => route.fulfill({ json: profile }),
@@ -624,9 +641,63 @@ test('сброс адаптации очищает сводку, но сохра
   const stories = tile.getByRole('list', { name: 'Статьи' });
   await expect(stories.getByRole('link')).toHaveText([second.title, first.title]);
   await expect.poll(() => requests.length).toBe(2);
-  await expect(tile.getByText('Отметок: 1', { exact: true })).toBeVisible();
-  await expect(tile.getByRole('list', { name: 'Веса тем новостей' }).getByText('+1', { exact: true }))
+  await expect(tile.getByRole('heading', { name: /Адаптация подборки/ })).toContainText('Отметок: 1');
+  const adaptationList = tile.getByRole('list', { name: 'Веса тем новостей' });
+  const adaptationRows = adaptationList.getByRole('listitem');
+  await expect(adaptationRows).toHaveText([
+    /Энергетика.*ниже в подборке/,
+    /Физика и химия.*ниже в подборке/,
+    /Биология и эволюция.*выше в подборке/,
+    /Космос и астрономия.*выше в подборке/,
+    /История и археология.*выше в подборке/,
+  ]);
+  const plainNegativeRow = adaptationRows.first();
+  await expect(plainNegativeRow.getByRole('img', { name: 'Вклад темы в подборку: -2' }))
     .toBeVisible();
+  await expect(plainNegativeRow.getByText('в интересах', { exact: true })).toHaveCount(0);
+  await expect(plainNegativeRow.locator('.news-adaptation-dot')).toHaveCount(2);
+  await expect(plainNegativeRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(2);
+  const cancelledRow = adaptationRows.nth(1);
+  await expect(cancelledRow.getByText('в интересах', { exact: true })).toBeVisible();
+  await expect(cancelledRow.getByRole('img', { name: 'Вклад темы в подборку: 0' }))
+    .toBeVisible();
+  await expect(cancelledRow.locator('.news-adaptation-dot')).toHaveCount(4);
+  await expect(cancelledRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(0);
+  await expect(cancelledRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(0);
+  const maxRow = adaptationRows.nth(2);
+  await expect(maxRow.getByRole('img', { name: 'Вклад темы в подборку: +4' })).toBeVisible();
+  await expect(maxRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(4);
+  const interestRow = adaptationRows.nth(3);
+  await expect(interestRow.getByText('в интересах', { exact: true })).toBeVisible();
+  await expect(interestRow.getByRole('img', { name: 'Вклад темы в подборку: +3' }))
+    .toBeVisible();
+  await expect(interestRow.locator('.news-adaptation-dot')).toHaveCount(4);
+  await expect(interestRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(3);
+  const plainPositiveRow = adaptationRows.nth(4);
+  await expect(plainPositiveRow.getByText('в интересах', { exact: true })).toHaveCount(0);
+  await expect(plainPositiveRow.locator('.news-adaptation-dot')).toHaveCount(2);
+  await expect(plainPositiveRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(1);
+
+  const legend = tile.locator('.news-topics-legend');
+  await expect(legend).toContainText('Тема с рамкой — из ваших интересов');
+  await expect(legend.locator('.news-topics-legend-sample')).toHaveCount(1);
+  const adaptationBox = await adaptationList.boundingBox();
+  const legendBox = await legend.boundingBox();
+  const storiesBox = await stories.boundingBox();
+  if (!adaptationBox || !legendBox || !storiesBox) {
+    throw new Error('Не отображаются адаптация, легенда или новости');
+  }
+  expect(legendBox.y).toBeGreaterThan(adaptationBox.y + adaptationBox.height);
+  expect(legendBox.y).toBeLessThan(storiesBox.y);
+  const storyCards = stories.getByRole('listitem');
+  const spaceChip = storyCards.first().locator('.news-topics span.is-profile-interest');
+  await expect(spaceChip).toHaveText('Космос и астрономия');
+  await expect(spaceChip).toHaveCSS('border-color', 'rgb(28, 96, 69)');
+  await expect(spaceChip).toHaveCSS('background-color', 'rgb(217, 236, 223)');
+  await expect(storyCards.nth(1).locator('.news-topics span.is-profile-interest'))
+    .toHaveText('Биология и эволюция');
+  await expect(storyCards.nth(1).locator('.news-topics span:text-is("Здоровье, медицина и питание")'))
+    .not.toHaveClass(/is-profile-interest/);
 
   await tile.getByRole('button', { name: 'Сбросить адаптацию' }).click();
 
