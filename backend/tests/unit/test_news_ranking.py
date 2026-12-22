@@ -38,16 +38,16 @@ def test_rank_news_groups_only_actual_contributions_in_topic_order() -> None:
     )
     competing = _item("competing", [NewsTopic.ENERGY], minutes_later=1)
     weights = {
-        NewsTopic.EDUCATION: 2,
-        NewsTopic.ENERGY: 1,
-        NewsTopic.SPACE_AND_ASTRONOMY: -2,
-        NewsTopic.HISTORY_AND_ARCHAEOLOGY: 2,
-        NewsTopic.BIOLOGY_AND_EVOLUTION: 0,
+        NewsTopic.EDUCATION.value: 2,
+        NewsTopic.ENERGY.value: 1,
+        NewsTopic.SPACE_AND_ASTRONOMY.value: -2,
+        NewsTopic.HISTORY_AND_ARCHAEOLOGY.value: 2,
+        NewsTopic.BIOLOGY_AND_EVOLUTION.value: 0,
     }
 
     ranked = rank_news(
         [competing, mixed],
-        interests={NewsTopic.EDUCATION, NewsTopic.SPACE_AND_ASTRONOMY},
+        interests={NewsTopic.EDUCATION.value, NewsTopic.SPACE_AND_ASTRONOMY.value},
         weights=weights,
     )
 
@@ -71,8 +71,8 @@ def test_rank_news_breaks_score_ties_by_recency_then_url(topics: list[NewsTopic]
 
     ranked = rank_news(
         [older, later_url, penalized, earlier_url],
-        interests={NewsTopic.EDUCATION},
-        weights={NewsTopic.EDUCATION: -2, NewsTopic.ENERGY: -1},
+        interests={NewsTopic.EDUCATION.value},
+        weights={NewsTopic.EDUCATION.value: -2, NewsTopic.ENERGY.value: -1},
     )
 
     assert [item.id for item in ranked] == [earlier_url.id, later_url.id, older.id, penalized.id]

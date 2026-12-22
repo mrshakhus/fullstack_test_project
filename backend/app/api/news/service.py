@@ -206,52 +206,61 @@ class NewsService:
         if interests is None:
             return
 
-        rating_rows = await self.session.execute(
+        # Отметки пула выдачи нужны только для простановки rating на статьях.
+        pool_rating_rows = await self.session.execute(
             select(NewsRating.article_id, NewsRating.value).where(
                 NewsRating.profile_id == guest_id, NewsRating.article_id.in_(article_ids)
             )
         )
-        ratings = {article_id: NewsRatingValue(value) for article_id, value in rating_rows}
+        pool_rating_values = {article_id: value for article_id, value in pool_rating_rows}
         ratings_count_result = await self.session.execute(
             select(func.count()).select_from(NewsRating).where(NewsRating.profile_id == guest_id)
         )
         ratings_count = ratings_count_result.scalar_one()
-        all_rating_rows = (
-            await self.session.execute(
-                select(NewsRating.value, NewsArticle.news_topics)
-                .join(NewsArticle, NewsArticle.id == NewsRating.article_id)
-                .where(NewsRating.profile_id == guest_id)
-            )
-        ).all()
-        topic_counts = calculate_topic_rating_counts(
-            [(rating_value, topics) for rating_value, topics in all_rating_rows]
-        )
+        # Все отметки с темами статей, включая статьи вне пула, — для счётчиков по темам.
+        profile_rating_topics = await self._load_profile_ratings_with_topics(guest_id)
+        topic_counts = calculate_topic_rating_counts(profile_rating_topics)
         weight_rows = await self.session.execute(
             select(NewsTopicWeight.topic, NewsTopicWeight.weight).where(
                 NewsTopicWeight.profile_id == guest_id, NewsTopicWeight.weight != 0
             )
         )
-        weights = {NewsTopic(topic): weight for topic, weight in weight_rows}
+        stored_weights = {topic: weight for topic, weight in weight_rows}
 
         for item in news.items:
-            item.rating = ratings.get(item.id)
-        news.items = rank_news(
-            news.items, interests={NewsTopic(topic) for topic in interests}, weights=weights
-        )
+            pool_rating_value = pool_rating_values.get(item.id)
+            if pool_rating_value is not None:
+                item.rating = NewsRatingValue(pool_rating_value)
+        news.items = rank_news(news.items, interests=interests, weights=stored_weights)
+        news.adaptation = self._build_adaptation_read(stored_weights, topic_counts, ratings_count)
+
+    @staticmethod
+    def _build_adaptation_read(
+        stored_weights: dict[str, int],
+        topic_counts: dict[NewsTopic, tuple[int, int]],
+        ratings_count: int,
+    ) -> NewsAdaptationRead:
+        """Собирает сводку адаптации из сохранённых весов и счётчиков отметок по темам.
+
+        Темы со встречными отметками отсутствуют в сохранённых весах (их итог равен нулю),
+        поэтому для них вес досчитывается из разности счётчиков.
+        """
         adaptation_weights: list[NewsTopicWeightRead] = []
         for topic in NewsTopic:
-            if topic not in weights and topic not in topic_counts:
+            if topic.value not in stored_weights and topic not in topic_counts:
                 continue
             positive_count, negative_count = topic_counts.get(topic, (0, 0))
             adaptation_weights.append(
                 NewsTopicWeightRead(
                     topic=topic,
-                    weight=weights.get(topic, clamp_topic_weight(positive_count - negative_count)),
+                    weight=stored_weights.get(
+                        topic.value, clamp_topic_weight(positive_count - negative_count)
+                    ),
                     positive_count=positive_count,
                     negative_count=negative_count,
                 )
             )
-        news.adaptation = NewsAdaptationRead(
+        return NewsAdaptationRead(
             weights=adaptation_weights,
             ratings_count=ratings_count,
         )
@@ -514,14 +523,8 @@ class NewsService:
 
     async def _replace_topic_weights(self, profile_id: UUID) -> None:
         """Пересчитывает веса тем профиля из всех его отметок и заменяет строки весов."""
-        rows = (
-            await self.session.execute(
-                select(NewsRating.value, NewsArticle.news_topics)
-                .join(NewsArticle, NewsArticle.id == NewsRating.article_id)
-                .where(NewsRating.profile_id == profile_id)
-            )
-        ).all()
-        weights = calculate_topic_weights([(rating_value, topics) for rating_value, topics in rows])
+        profile_rating_topics = await self._load_profile_ratings_with_topics(profile_id)
+        weights = calculate_topic_weights(profile_rating_topics)
         await self.session.execute(
             delete(NewsTopicWeight).where(NewsTopicWeight.profile_id == profile_id)
         )
@@ -534,6 +537,19 @@ class NewsService:
                     ]
                 )
             )
+
+    async def _load_profile_ratings_with_topics(
+        self, guest_id: UUID
+    ) -> list[tuple[str, list[str] | None]]:
+        """Загружает все отметки профиля вместе с темами их статей."""
+        rows = (
+            await self.session.execute(
+                select(NewsRating.value, NewsArticle.news_topics)
+                .join(NewsArticle, NewsArticle.id == NewsRating.article_id)
+                .where(NewsRating.profile_id == guest_id)
+            )
+        ).all()
+        return [(rating_value, topics) for rating_value, topics in rows]
 
     async def _load_feeds(self) -> list[NewsFeed]:
         rows = await self.session.scalars(

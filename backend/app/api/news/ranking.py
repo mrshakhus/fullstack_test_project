@@ -7,11 +7,18 @@ _INTEREST_SCORE = 2
 
 
 def rank_news(
-    items: Iterable[NewsItem], *, interests: Set[NewsTopic], weights: Mapping[NewsTopic, int]
+    items: Iterable[NewsItem], *, interests: Iterable[str], weights: Mapping[str, int]
 ) -> list[NewsItem]:
-    """Возвращает копии карточек с причинами, отсортированные по баллу, свежести и URL."""
+    """Возвращает копии карточек с причинами, отсортированные по баллу, свежести и URL.
+
+    Интересы и веса принимаются строками из хранения и преобразуются в NewsTopic здесь.
+    """
+    interest_topics = {NewsTopic(topic) for topic in interests}
+    topic_weights = {NewsTopic(topic): weight for topic, weight in weights.items()}
     ranked = [
-        item.model_copy(update={"reasons": _article_reasons(item.topics, interests, weights)})
+        item.model_copy(
+            update={"reasons": _article_reasons(item.topics, interest_topics, topic_weights)}
+        )
         for item in items
     ]
     # Стабильная сортировка сохраняет URL по возрастанию при равных баллах и датах.
