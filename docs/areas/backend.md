@@ -35,9 +35,10 @@ FastAPI обслуживает гостевые сессии, профили, п
   использовать один origin; прокси должен передавать публичные схему и `Host`, чтобы проверка
   `Origin` видела корректный адрес API. В Compose это делает Vite; см. [сборку и раздачу frontend](../decisions.md#сборка-и-раздача-frontend).
 - `CLOUDFLARE_ACCOUNT_ID` и `CLOUDFLARE_API_TOKEN` не нужны для запуска API и `--collect-only`;
-  их читает `NewsWorkerSettings` для разметки воркером в режимах `--collect-and-process` и
-  `--process-only`. Пустые значения считаются отсутствующими, токен загружается как `SecretStr`.
-  API к Workers AI не обращается. [Как получить токен и Account ID](../../README.md#новости-из-rss).
+  их задают общий базовый `_CloudflareSettings` для `NewsWorkerSettings` (режимы
+  `--collect-and-process` и `--process-only`) и `ApiSettings` (только ручка
+  `assign-topics`). Пустые значения считаются отсутствующими, токен загружается как `SecretStr`.
+  Обычная выдача новостей к Workers AI не обращается. [Как получить токен и Account ID](../../README.md#новости-из-rss).
 - При добавлении API разместите модули в `app/api/<feature>/` и подключите их роутеры
   в `create_app`, где задаётся общий префикс `/api`. В самом роутере задаётся только префикс
   ресурса, например `/habits`. Границы router, schemas и service заданы в
@@ -288,6 +289,15 @@ cookie (`401`) и совпадающий `Origin` (`403`). Если профил
 с `news_topics = NULL`, обновляются связи с лентами и их статусы. Успех — `200` с полями
 `feeds_read`, `articles_added` и `unavailable_feeds`. Ответы помечены
 `Cache-Control: no-store`.
+
+`POST /api/news/management/assign-topics` без тела размечает через Workers AI ровно одну
+старейшую пачку из не более чем 20 статей с `news_topics IS NULL`. Нужны гостевая сессия
+(`401`) и совпадающий `Origin` (`403`); сохранённый профиль не требуется. Если пара
+`CLOUDFLARE_ACCOUNT_ID`/`CLOUDFLARE_API_TOKEN` не настроена — `503` без создания клиента;
+если Workers AI недоступен или вернул невалидный ответ — `502`, статьи остаются
+неразмеченными. Успешный пустой список тем сохраняется как готовая разметка и повторно не
+отправляется. Успех — `200` с полями `batches_processed`, `articles_updated` и
+`pending_remaining` (пересчитано после пачки). Ответы помечены `Cache-Control: no-store`.
 
 | ID ленты | Источник и RSS | Рубрика | Допустимые ссылки |
 |---|---|---|---|

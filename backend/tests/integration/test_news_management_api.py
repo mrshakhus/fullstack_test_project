@@ -1,14 +1,18 @@
-from collections.abc import Awaitable, Callable
+import json
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+import pytest_asyncio
+from pydantic import SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.news import service as news_service
+from app.api.news.cloudflare import MAX_TITLE_BATCH_SIZE
 from app.api.news.feeds import (
     FEEDS,
     NASA_TECHNOLOGY_FEED,
@@ -16,6 +20,7 @@ from app.api.news.feeds import (
     SCIENCEDAILY_SCIENCE_FEED,
 )
 from app.api.news.schemas import FeedStatus, NewsRatingValue
+from app.config.base import ApiSettings, Settings
 from app.db.models import (
     Habit,
     NewsArticle,
@@ -25,6 +30,7 @@ from app.db.models import (
     NewsTopicWeight,
     Profile,
 )
+from app.main import create_app
 from app.news_topics import NewsTopic
 
 type OpenClient = Callable[[], Awaitable[httpx.AsyncClient]]
@@ -35,6 +41,7 @@ _PROFILE_PATH = "/api/profile"
 _MANAGEMENT_ARTICLES_PATH = "/api/news/management/articles"
 _LOAD_SNAPSHOT_PATH = "/api/news/management/load-snapshot"
 _COLLECT_PATH = "/api/news/management/collect"
+_ASSIGN_TOPICS_PATH = "/api/news/management/assign-topics"
 _DEFAULT_PUBLISHED_AT = datetime(2026, 12, 12, 8, tzinfo=UTC)
 
 
@@ -125,6 +132,85 @@ def _write_snapshot(path: Path, urls: set[str]) -> tuple[UUID, UUID]:
 async def _start_session(client: httpx.AsyncClient) -> None:
     started = await client.post(_SESSION_PATH, headers={"Origin": _ORIGIN})
     assert started.status_code == 204
+
+
+@pytest_asyncio.fixture
+async def cloudflare_client(test_settings: Settings) -> AsyncIterator[httpx.AsyncClient]:
+    """Приложение с тестовыми (синтетическими) настройками Cloudflare."""
+    settings = ApiSettings.model_validate(
+        test_settings.model_dump()
+        | {
+            "guest_session_secret": SecretStr("synthetic-signing-key-for-integration-only"),
+            "cloudflare_account_id": "test-account",
+            "cloudflare_api_token": SecretStr("test-token"),
+        }
+    )
+    app = create_app(settings)
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url=_ORIGIN) as client,
+    ):
+        yield client
+
+
+async def _store_pending_articles(
+    sessions: async_sessionmaker[AsyncSession],
+    urls: set[str],
+    count: int,
+) -> list[UUID]:
+    article_ids: list[UUID] = []
+    for index in range(count):
+        url = f"https://www.sciencedaily.com/releases/{uuid4().hex}.htm"
+        article = NewsArticle(
+            url=url,
+            source=SCIENCEDAILY_SCIENCE_FEED.source,
+            title=f"Pending {index}",
+            published_at=_DEFAULT_PUBLISHED_AT,
+            news_topics=None,
+        )
+        async with sessions.begin() as session:
+            session.add(article)
+            await session.flush()
+            article_ids.append(article.id)
+        urls.add(url)
+    return article_ids
+
+
+def _patch_cloudflare_client(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    failing: bool = False,
+    requests: list[dict[str, object]] | None = None,
+    factory_calls: list[int] | None = None,
+) -> None:
+    """Подменяет фабрику Cloudflare-клиента транспортом с детерминированным ответом."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        items = json.loads(payload["messages"][-1]["content"])["items"]
+        if requests is not None:
+            requests.append(
+                {"authorization": request.headers.get("authorization"), "items_count": len(items)}
+            )
+        if failing:
+            return httpx.Response(500, json={"errors": []})
+        assigned = [
+            {
+                "id": item["id"],
+                "topics": [NewsTopic.ENERGY.value] if item["id"] == 1 else [],
+            }
+            for item in items
+        ]
+        content = json.dumps({"items": assigned})
+        return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+
+    def create_client() -> httpx.AsyncClient:
+        if factory_calls is not None:
+            factory_calls.append(1)
+        return httpx.AsyncClient(transport=httpx.MockTransport(respond))
+
+    monkeypatch.setattr(news_service, "create_cloudflare_client", create_client)
 
 
 def _rss_xml(items: list[tuple[str, str]]) -> str:
@@ -496,3 +582,140 @@ async def test_collect_from_rss_rejects_foreign_origin(
 
     assert response.status_code == 403
     assert await _article_exists(session_factory, article_id)
+
+
+async def test_assign_topics_labels_only_first_pending_batch(
+    cloudflare_client: httpx.AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Одна пачка размечает ровно MAX_TITLE_BATCH_SIZE старейших статей;
+    двадцать первая остаётся без тем.
+    """
+    await _start_session(cloudflare_client)
+    article_ids = await _store_pending_articles(
+        session_factory, article_urls, MAX_TITLE_BATCH_SIZE + 1)
+    requests: list[dict[str, object]] = []
+    _patch_cloudflare_client(monkeypatch, requests=requests)
+
+    response = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        "batches_processed": 1,
+        "articles_updated": MAX_TITLE_BATCH_SIZE,
+        "pending_remaining": 1,
+    }
+    assert len(requests) == 1
+    assert requests[0]["authorization"] == "Bearer test-token"
+    assert requests[0]["items_count"] == MAX_TITLE_BATCH_SIZE
+    async with session_factory() as reader:
+        first = await reader.get(NewsArticle, article_ids[0])
+        second = await reader.get(NewsArticle, article_ids[1])
+        last_pending = await reader.get(NewsArticle, article_ids[-1])
+    assert first is not None and first.news_topics == [NewsTopic.ENERGY.value]
+    assert second is not None and second.news_topics == []
+    assert last_pending is not None and last_pending.news_topics is None
+
+
+async def test_assign_topics_without_pending_returns_zeros_without_http(
+    cloudflare_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Без ожидающих статей пачка не отправляется в Cloudflare и ответ нулевой."""
+    await _start_session(cloudflare_client)
+    requests: list[dict[str, object]] = []
+    _patch_cloudflare_client(monkeypatch, requests=requests)
+
+    response = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "batches_processed": 0,
+        "articles_updated": 0,
+        "pending_remaining": 0,
+    }
+    assert requests == []
+
+
+async def test_assign_topics_without_cloudflare_settings_returns_503_without_client(
+    new_client: OpenClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Без настроек Cloudflare клиент не создаётся, ответ 503, статья остаётся без тем."""
+    client = await new_client()
+    await _start_session(client)
+    article_ids = await _store_pending_articles(session_factory, article_urls, 1)
+    factory_calls: list[int] = []
+    _patch_cloudflare_client(monkeypatch, factory_calls=factory_calls)
+
+    response = await client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 503
+    assert factory_calls == []
+    async with session_factory() as reader:
+        article = await reader.get(NewsArticle, article_ids[0])
+    assert article is not None and article.news_topics is None
+
+
+async def test_assign_topics_cloudflare_failure_returns_502_and_keeps_pending(
+    cloudflare_client: httpx.AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Сбой Workers AI даёт 502, а статьи остаются неразмеченными для повторной попытки."""
+    await _start_session(cloudflare_client)
+    article_ids = await _store_pending_articles(session_factory, article_urls, 2)
+    _patch_cloudflare_client(monkeypatch, failing=True)
+
+    response = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 502
+    async with session_factory() as reader:
+        topics = list(
+            await reader.scalars(
+                select(NewsArticle.news_topics).where(NewsArticle.id.in_(article_ids))
+            )
+        )
+    assert topics == [None, None]
+
+
+async def test_assign_topics_requires_guest_session(
+    new_client: OpenClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Без гостевой сессии разметка отклоняется с 401, статья остаётся без тем."""
+    client = await new_client()
+    article_ids = await _store_pending_articles(session_factory, article_urls, 1)
+
+    response = await client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 401
+    async with session_factory() as reader:
+        article = await reader.get(NewsArticle, article_ids[0])
+    assert article is not None and article.news_topics is None
+
+
+async def test_assign_topics_rejects_foreign_origin(
+    new_client: OpenClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+) -> None:
+    """Запрос с чужим Origin отклоняется с 403, статья остаётся без тем."""
+    client = await new_client()
+    await _start_session(client)
+    article_ids = await _store_pending_articles(session_factory, article_urls, 1)
+
+    response = await client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": "https://evil.example"})
+
+    assert response.status_code == 403
+    async with session_factory() as reader:
+        article = await reader.get(NewsArticle, article_ids[0])
+    assert article is not None and article.news_topics is None

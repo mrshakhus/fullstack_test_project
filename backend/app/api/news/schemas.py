@@ -88,3 +88,11 @@ class NewsCollectResult(BaseModel):
     feeds_read: int
     articles_added: int
     unavailable_feeds: list[str]
+
+
+class NewsAssignTopicsResult(BaseModel):
+    """Итог одной пачки разметки, отправленной в Workers AI."""
+
+    batches_processed: int
+    articles_updated: int
+    pending_remaining: int

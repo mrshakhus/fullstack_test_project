@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.config.base import Settings
+from app.config.base import ApiSettings, Settings
 
 
 @dataclass(frozen=True)
@@ -52,3 +52,11 @@ async def get_async_session(request: Request) -> AsyncIterator[AsyncSession]:
 def get_async_session_maker(request: Request) -> async_sessionmaker[AsyncSession]:
     """Возвращает фабрику сессий приложения для операций с собственными транзакциями."""
     return _get_database(request).session_maker
+
+
+def get_api_settings(request: Request) -> ApiSettings:
+    """Возвращает настройки API текущего приложения из lifespan."""
+    settings = getattr(request.app.state, "settings", None)
+    if not isinstance(settings, ApiSettings):
+        raise RuntimeError("API settings are unavailable; application lifespan must be running.")
+    return settings

@@ -3,18 +3,21 @@ import re
 from pathlib import Path
 from uuid import UUID
 
+from pydantic import SecretStr
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.news.cloudflare import CloudflareNewsTopicError, create_cloudflare_client
 from app.api.news.feeds import FEEDS, RssCategory
-from app.api.news.ingestion import collect_news_once
+from app.api.news.ingestion import assign_pending_news_topics, collect_news_once
 from app.api.news.ranking import rank_news
 from app.api.news.rss import create_rss_client
 from app.api.news.schemas import (
     FeedStatus,
     NewsAdaptationRead,
+    NewsAssignTopicsResult,
     NewsCollectResult,
     NewsFeed,
     NewsItem,
@@ -99,6 +102,24 @@ class NewsCollectionUnavailableError(RuntimeError):
     """Ни одна RSS-лента не была прочитана во время сбора."""
 
     public_message = "RSS-ленты временно недоступны"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
+
+class NewsCloudflareNotConfiguredError(RuntimeError):
+    """Для разметки не настроены учётные данные Workers AI."""
+
+    public_message = "Сервис разметки не настроен"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
+
+class NewsLabelingUnavailableError(RuntimeError):
+    """Workers AI не выполнил разметку пачки."""
+
+    public_message = "Сервис разметки временно недоступен"
 
     def __init__(self) -> None:
         super().__init__(self.public_message)
@@ -320,6 +341,37 @@ class NewsService:
             feeds_read=collection.feeds_read,
             articles_added=collection.articles_added,
             unavailable_feeds=list(collection.unavailable_feeds),
+        )
+
+    async def assign_pending_batch_topics(
+        self,
+        session_maker: async_sessionmaker[AsyncSession],
+        account_id: str,
+        api_token: SecretStr,
+    ) -> NewsAssignTopicsResult:
+        """Размечает одну старейшую пачку ожидающих статей через Workers AI.
+
+        Транзакцией владеет сборщик разметки; при ошибке внешнего сервиса
+        статьи остаются неразмеченными для повторной попытки.
+        """
+        try:
+            async with create_cloudflare_client() as client:
+                assignment = await assign_pending_news_topics(
+                    client,
+                    session_maker,
+                    account_id=account_id,
+                    api_token=api_token,
+                    max_batches=1,
+                )
+        except CloudflareNewsTopicError as error:
+            raise NewsLabelingUnavailableError() from error
+        pending_remaining = await self.session.scalar(
+            select(func.count()).select_from(NewsArticle).where(NewsArticle.news_topics.is_(None))
+        )
+        return NewsAssignTopicsResult(
+            batches_processed=assignment.batches_processed,
+            articles_updated=assignment.articles_updated,
+            pending_remaining=pending_remaining or 0,
         )
 
     async def _lock_profile(self, guest_id: UUID) -> UUID:

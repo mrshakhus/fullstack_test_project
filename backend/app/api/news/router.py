@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.guest_session.dependencies import read_guest_id, require_guest_id, require_same_origin
 from app.api.news.schemas import (
+    NewsAssignTopicsResult,
     NewsCollectResult,
     NewsRatingWrite,
     NewsRead,
@@ -14,14 +15,17 @@ from app.api.news.service import (
     NewsArticleNotFoundError,
     NewsArticlesNotEmptyError,
     NewsArticleWithoutTopicsError,
+    NewsCloudflareNotConfiguredError,
     NewsCollectionUnavailableError,
+    NewsLabelingUnavailableError,
     NewsProfileNotFoundError,
     NewsService,
     NewsSnapshotNotEmptyError,
     NewsSnapshotUnavailableError,
 )
 from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
-from app.db.session import get_async_session, get_async_session_maker
+from app.config.base import ApiSettings
+from app.db.session import get_api_settings, get_async_session, get_async_session_maker
 
 router = APIRouter(prefix="/news", tags=["news"])
 
@@ -161,4 +165,31 @@ async def collect_news_from_rss(
     except NewsArticlesNotEmptyError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except NewsCollectionUnavailableError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+
+@router.post(
+    "/management/assign-topics",
+    dependencies=[Depends(require_same_origin), Depends(require_guest_id)],
+    responses={
+        401: GUEST_SESSION_REQUIRED,
+        403: ORIGIN_FORBIDDEN,
+        502: {"description": NewsLabelingUnavailableError.public_message},
+        503: {"description": NewsCloudflareNotConfiguredError.public_message},
+    },
+)
+async def assign_pending_batch_topics(
+    session: AsyncSession = Depends(get_async_session),
+    session_maker: async_sessionmaker[AsyncSession] = Depends(get_async_session_maker),
+    settings: ApiSettings = Depends(get_api_settings),
+) -> NewsAssignTopicsResult:
+    if settings.cloudflare_account_id is None or settings.cloudflare_api_token is None:
+        raise HTTPException(status_code=503, detail=NewsCloudflareNotConfiguredError.public_message)
+    try:
+        return await NewsService(session).assign_pending_batch_topics(
+            session_maker,
+            account_id=settings.cloudflare_account_id,
+            api_token=settings.cloudflare_api_token,
+        )
+    except NewsLabelingUnavailableError as error:
         raise HTTPException(status_code=502, detail=str(error)) from error
