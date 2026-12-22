@@ -296,7 +296,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                       role="img"
                       aria-label={`Вклад темы в подборку: ${topicContribution > 0 ? `+${topicContribution}` : topicContribution}${isProfileInterest ? ' · тема из интересов профиля' : ''}`}
                     >
-                      {Array.from({ length: isProfileInterest ? 4 : 2 }, (_, index) => (
+                      {Array.from({ length: 4 }, (_, index) => (
                         <span
                           key={index}
                           aria-hidden="true"
@@ -305,9 +305,11 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                         />
                       ))}
                     </span>
-                    <span className="news-adaptation-effect">
-                      {weight.weight > 0 ? 'выше в подборке' : 'ниже в подборке'}
-                    </span>
+                    {weight.weight !== 0 && (
+                      <span className="news-adaptation-effect">
+                        {weight.weight > 0 ? 'выше в подборке' : 'ниже в подборке'}
+                      </span>
+                    )}
                   </li>
                 );
               })}

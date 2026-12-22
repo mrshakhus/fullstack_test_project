@@ -493,7 +493,15 @@ test('отметка уходит в API, а порядок и состояни�
   const requests = await stubApi(page, async (route) => {
     const items = removed ? [newer, older] : rated ? [older, ratedNewer] : [newer, older];
     const adaptation = rated && !removed
-      ? { weights: [{ topic: 'space_and_astronomy' as const, weight: -1 }], ratings_count: 1 }
+      ? {
+        weights: [{
+          topic: 'space_and_astronomy' as const,
+          weight: -1,
+          positive_count: 0,
+          negative_count: 1,
+        }],
+        ratings_count: 1,
+      }
       : emptyNews.adaptation;
     await route.fulfill({ json: { ...emptyNews, items, adaptation } });
   }, {
@@ -614,11 +622,42 @@ test('сброс адаптации очищает сводку, но сохра
       ? emptyNews.adaptation
       : {
         weights: [
-          { topic: 'space_and_astronomy' as const, weight: 1 },
-          { topic: 'energy' as const, weight: -2 },
-          { topic: 'physics_and_chemistry' as const, weight: -2 },
-          { topic: 'biology_and_evolution' as const, weight: 2 },
-          { topic: 'history_and_archaeology' as const, weight: 1 },
+          {
+            topic: 'space_and_astronomy' as const,
+            weight: 1,
+            positive_count: 1,
+            negative_count: 0,
+          },
+          {
+            topic: 'energy' as const,
+            weight: -2,
+            positive_count: 0,
+            negative_count: 2,
+          },
+          {
+            topic: 'physics_and_chemistry' as const,
+            weight: -2,
+            positive_count: 0,
+            negative_count: 2,
+          },
+          {
+            topic: 'biology_and_evolution' as const,
+            weight: 2,
+            positive_count: 2,
+            negative_count: 0,
+          },
+          {
+            topic: 'history_and_archaeology' as const,
+            weight: 1,
+            positive_count: 1,
+            negative_count: 0,
+          },
+          {
+            topic: 'education' as const,
+            weight: 0,
+            positive_count: 1,
+            negative_count: 1,
+          },
         ],
         ratings_count: 1,
       };
@@ -652,6 +691,7 @@ test('сброс адаптации очищает сводку, но сохра
     /Биология и эволюция.*выше в подборке/,
     /Космос и астрономия.*выше в подборке/,
     /История и археология.*выше в подборке/,
+    'Образование',
   ]);
   const plainNegativeRow = adaptationRows.first();
   await expect(plainNegativeRow.getByRole('img', { name: 'Вклад темы в подборку: -2' }))
@@ -660,7 +700,7 @@ test('сброс адаптации очищает сводку, но сохра
     .toHaveCount(0);
   await expect(plainNegativeRow.locator('.news-adaptation-topic-label'))
     .toHaveCSS('background-color', 'rgb(226, 239, 230)');
-  await expect(plainNegativeRow.locator('.news-adaptation-dot')).toHaveCount(2);
+  await expect(plainNegativeRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(plainNegativeRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(2);
   const cancelledRow = adaptationRows.nth(1);
   await expect(cancelledRow.locator('.news-adaptation-topic-label.is-profile-interest'))
@@ -683,8 +723,17 @@ test('сброс адаптации очищает сводку, но сохра
   const plainPositiveRow = adaptationRows.nth(4);
   await expect(plainPositiveRow.locator('.news-adaptation-topic-label.is-profile-interest'))
     .toHaveCount(0);
-  await expect(plainPositiveRow.locator('.news-adaptation-dot')).toHaveCount(2);
+  await expect(plainPositiveRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(plainPositiveRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(1);
+  const mixedZeroRow = adaptationRows.nth(5);
+  await expect(mixedZeroRow).toHaveText('Образование');
+  await expect(mixedZeroRow.locator('.news-adaptation-topic-label.is-profile-interest'))
+    .toHaveCount(0);
+  await expect(mixedZeroRow.getByRole('img', { name: 'Вклад темы в подборку: 0' })).toBeVisible();
+  await expect(mixedZeroRow.locator('.news-adaptation-dot')).toHaveCount(4);
+  await expect(mixedZeroRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(0);
+  await expect(mixedZeroRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(0);
+  await expect(mixedZeroRow.getByText(/в подборке/)).toHaveCount(0);
 
   const legend = tile.locator('.news-topics-legend');
   await expect(legend).toContainText('Тема с рамкой — из ваших интересов');

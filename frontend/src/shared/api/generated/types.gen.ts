@@ -299,6 +299,14 @@ export type NewsTopicWeightRead = {
      * Weight
      */
     weight: number;
+    /**
+     * Positive Count
+     */
+    positive_count: number;
+    /**
+     * Negative Count
+     */
+    negative_count: number;
 };
 
 /**

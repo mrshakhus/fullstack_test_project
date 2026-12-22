@@ -76,7 +76,11 @@ function isNewsAdaptation(value: unknown): value is NewsAdaptationRead {
   return isRecord(value) && Array.isArray(value.weights)
     && value.weights.every((weight) => isRecord(weight) && typeof weight.topic === 'string' && isNewsTopic(weight.topic)
       && typeof weight.weight === 'number' && Number.isInteger(weight.weight)
-      && weight.weight >= -2 && weight.weight <= 2)
+      && weight.weight >= -2 && weight.weight <= 2
+      && typeof weight.positive_count === 'number' && Number.isInteger(weight.positive_count)
+      && weight.positive_count >= 0
+      && typeof weight.negative_count === 'number' && Number.isInteger(weight.negative_count)
+      && weight.negative_count >= 0)
     && typeof value.ratings_count === 'number' && Number.isInteger(value.ratings_count)
     && value.ratings_count >= 0;
 }
