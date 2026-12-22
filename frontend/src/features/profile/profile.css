@@ -68,8 +68,8 @@
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  min-block-size: 2.75rem;
-  padding-inline: 0.75rem;
+  min-block-size: 2.00rem;
+  padding-inline: 0.525rem;
   border: 1px solid #829d8d;
   border-radius: 0.5rem;
   cursor: pointer;

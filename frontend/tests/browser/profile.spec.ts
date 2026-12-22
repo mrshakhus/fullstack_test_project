@@ -42,6 +42,9 @@ test('после ошибки сохранения черновик остаёт
   const summary = page.getByRole('region', { name: 'По дате рождения' });
 
   await expect(birthDate).toHaveValue('');
+  const spaceChoice = page.locator('.profile-choice', { has: space });
+  await expect(spaceChoice).toHaveCSS('min-block-size', '36px');
+  await expect(spaceChoice).toHaveCSS('padding-inline-start', '10px');
   await expect(space).not.toBeChecked();
   await expect(summary).toHaveCount(0);
   await expect(page.getByRole('region', { name: 'Привычки' }).getByText('Пока нет привычек.', { exact: false })).toBeVisible();
