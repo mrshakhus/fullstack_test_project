@@ -136,13 +136,19 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
   const unavailable = feeds.filter((feed) => feed.status === 'unavailable');
   const hasAvailableFeed = feeds.some((feed) => feed.status === 'ok');
   const adaptation = news?.adaptation;
-  const hasAdaptation = adaptation !== undefined
-    && (adaptation.weights.length > 0 || adaptation.ratings_count > 0);
   const hasSavedProfile = savedProfileInterests !== undefined;
   const profileInterestSet = new Set(savedProfileInterests ?? []);
   const hasProfileInterests = profileInterestSet.size > 0;
+  const hasAdaptation = adaptation !== undefined
+    && (hasProfileInterests || adaptation.weights.length > 0 || adaptation.ratings_count > 0);
+  const ratedAdaptationTopics = new Set(
+    (adaptation?.weights ?? []).map((weight) => weight.topic),
+  );
+  const unratedProfileInterestWeights = [...profileInterestSet]
+    .filter((topic) => !ratedAdaptationTopics.has(topic))
+    .map((topic) => ({ topic, weight: 0, positive_count: 0, negative_count: 0 }));
   const sortedAdaptationWeights = adaptation
-    ? [...adaptation.weights].sort((left, right) => {
+    ? [...adaptation.weights, ...unratedProfileInterestWeights].sort((left, right) => {
       const leftIsProfileInterest = profileInterestSet.has(left.topic);
       const rightIsProfileInterest = profileInterestSet.has(right.topic);
       if (leftIsProfileInterest !== rightIsProfileInterest) {
@@ -270,7 +276,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                 <span className="news-adaptation-count"> · Отметок: {adaptation.ratings_count}</span>
               )}
             </h3>
-            {hasSavedProfile && (
+            {hasSavedProfile && adaptation.ratings_count > 0 && (
               <button
                 type="button"
                 className="dashboard-button news-reset"
@@ -281,7 +287,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
               </button>
             )}
           </div>
-          {adaptation.weights.length > 0 && (
+          {sortedAdaptationWeights.length > 0 && (
             <ul aria-label="Веса тем новостей">
               {sortedAdaptationWeights.map((weight) => {
                 const isProfileInterest = profileInterestSet.has(weight.topic);
@@ -316,11 +322,11 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                         />
                       ))}
                     </span>
-                    {weight.weight !== 0 && (
+                    {topicContribution !== 0 && (
                       <span
-                        className={`news-adaptation-direction${weight.weight > 0 ? ' is-up' : ' is-down'}`}
+                        className={`news-adaptation-direction${topicContribution > 0 ? ' is-up' : ' is-down'}`}
                         role="img"
-                        aria-label={weight.weight > 0 ? 'Выше в подборке' : 'Ниже в подборке'}
+                        aria-label={topicContribution > 0 ? 'Выше в подборке' : 'Ниже в подборке'}
                       >
                         <svg
                           aria-hidden="true"
@@ -334,7 +340,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                           strokeLinecap="round"
                           strokeLinejoin="round"
                         >
-                          {weight.weight > 0 ? (
+                          {topicContribution > 0 ? (
                             <>
                               <path d="M12 19V5" />
                               <path d="m5 12 7-7 7 7" />

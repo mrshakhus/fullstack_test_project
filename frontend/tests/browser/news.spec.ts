@@ -394,6 +394,13 @@ test('серверный порядок новостей меняется пос
   await expect(links).toHaveText(rankedTitles);
   await tile.getByRole('button', { name: /Подробнее о подборе/ }).hover();
   await expect(explanation).toBeVisible();
+  const unratedInterestRow = tile.getByRole('list', { name: 'Веса тем новостей' })
+    .getByRole('listitem');
+  await expect(unratedInterestRow).toHaveText('Космос и астрономия');
+  await expect(unratedInterestRow.getByRole('img', { name: 'Выше в подборке' })).toBeVisible();
+  await expect(unratedInterestRow.locator('.news-adaptation-dot')).toHaveCount(4);
+  await expect(unratedInterestRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(2);
+  await expect(tile.getByRole('button', { name: 'Сбросить адаптацию' })).toHaveCount(0);
   expect(requests).toEqual([newsPath, newsPath]);
 
   await space.uncheck();
@@ -568,7 +575,7 @@ test('отметка уходит в API, а порядок и состояни�
   await expect(tile.getByRole('heading', { name: /Адаптация подборки/ })).toContainText('Отметок: 1');
   const ratedAdaptationRow = tile.getByRole('list', { name: 'Веса тем новостей' }).getByRole('listitem');
   await expect(ratedAdaptationRow).toHaveText('Космос и астрономия');
-  await expect(ratedAdaptationRow.getByRole('img', { name: 'Ниже в подборке' })).toBeVisible();
+  await expect(ratedAdaptationRow.getByRole('img', { name: 'Выше в подборке' })).toBeVisible();
   const ratedTopicLabel = ratedAdaptationRow.locator('.news-adaptation-topic-label.is-profile-interest');
   await expect(ratedTopicLabel).toHaveText('Космос и астрономия');
   await expect(ratedTopicLabel).toHaveCSS('border-color', 'rgb(28, 96, 69)');
@@ -717,7 +724,7 @@ test('сброс адаптации очищает сводку, но сохра
   await expect(cancelledRow.locator('.news-adaptation-dot')).toHaveCount(2);
   await expect(cancelledRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(0);
   await expect(cancelledRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(0);
-  await expect(cancelledRow.getByRole('img', { name: 'Ниже в подборке' })).toBeVisible();
+  await expect(cancelledRow.locator('.news-adaptation-direction')).toHaveCount(0);
   const maxRow = adaptationRows.first();
   await expect(maxRow.getByRole('img', { name: 'Вклад темы в подборку: +4' })).toBeVisible();
   await expect(maxRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(4);
@@ -779,7 +786,9 @@ test('сброс адаптации очищает сводку, но сохра
   await tile.getByRole('button', { name: 'Сбросить адаптацию' }).click();
 
   await expect(tile.getByRole('button', { name: 'Сбросить адаптацию' })).toHaveCount(0);
-  await expect(tile.getByText('Адаптация подборки', { exact: true })).toHaveCount(0);
+  await expect(tile.getByRole('heading', { name: 'Адаптация подборки' })).toBeVisible();
+  await expect(tile.getByRole('list', { name: 'Веса тем новостей' }).getByRole('listitem'))
+    .toHaveText(['Биология и эволюция', 'Космос и астрономия', 'Физика и химия']);
   await stories.getByRole('listitem').first().getByRole('button', { name: /Подробнее о подборе/ }).hover();
   const resetReasons = stories.getByRole('listitem').first().getByRole('note', { name: /Причины подбора/ });
   await expect(resetReasons.getByText('По вашим интересам:', { exact: true })).toBeVisible();
