@@ -5,19 +5,13 @@ from fastapi import Depends, HTTPException, Request
 
 from app.api.guest_session.service import verify_guest_session
 from app.config.base import ApiSettings
+from app.db.session import get_api_settings
 
 GUEST_SESSION_COOKIE = "guest_session"
 
 
-def get_guest_settings(request: Request) -> ApiSettings:
-    settings = getattr(request.app.state, "settings", None)
-    if not isinstance(settings, ApiSettings):
-        raise RuntimeError("Guest sessions are unavailable; application lifespan must be running.")
-    return settings
-
-
 def read_guest_id(
-    request: Request, settings: ApiSettings = Depends(get_guest_settings)
+    request: Request, settings: ApiSettings = Depends(get_api_settings)
 ) -> UUID | None:
     token = request.cookies.get(GUEST_SESSION_COOKIE)
     if token is None:
