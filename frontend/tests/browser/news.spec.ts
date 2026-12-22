@@ -183,6 +183,7 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
     await expect(cards.nth(1).getByText('Космос и астрономия', { exact: true })).toBeVisible();
     await expect(tile.getByText(/из ваших интересов/)).toHaveCount(0);
     await expect(stories.locator('.news-topics span.is-profile-interest')).toHaveCount(0);
+    await expect(stories.locator('.news-score-badge')).toHaveCount(0);
     await expect(stories.getByRole('img')).toHaveCount(0);
     await expect(stories.getByRole('time').first()).toHaveAttribute('datetime', first.published_at);
     await expect(page.getByLabel('Дата рождения')).toHaveValue('');
@@ -579,6 +580,9 @@ test('отметка уходит в API, а порядок и состояни�
   const ratedTopicLabel = ratedAdaptationRow.locator('.news-adaptation-topic-label.is-profile-interest');
   await expect(ratedTopicLabel).toHaveText('Космос и астрономия');
   await expect(ratedTopicLabel).toHaveCSS('border-color', 'rgb(28, 96, 69)');
+  const ratedScoreBadge = ratedCard.getByRole('img', { name: 'Вес новости в подборке: -1' });
+  await expect(ratedScoreBadge).toBeVisible();
+  await expect(ratedScoreBadge).toContainText('-1');
   await expect(ratedAdaptationRow.getByRole('img', { name: 'Вклад темы в подборку: +1' }))
     .toBeVisible();
   await expect(ratedAdaptationRow.locator('.news-adaptation-dot')).toHaveCount(4);
@@ -778,6 +782,32 @@ test('сброс адаптации очищает сводку, но сохра
   await expect(spaceChip).toHaveText('Космос и астрономия');
   await expect(spaceChip).toHaveCSS('border-color', 'rgb(28, 96, 69)');
   await expect(spaceChip).toHaveCSS('background-color', 'rgb(217, 236, 223)');
+  const spaceScoreBadge = storyCards.first().getByRole('img', {
+    name: 'Вес новости в подборке: +3',
+  });
+  await expect(spaceScoreBadge).toBeVisible();
+  await expect(spaceScoreBadge).toContainText('+3');
+  await expect(spaceScoreBadge).toHaveCSS('background-color', 'rgb(226, 239, 230)');
+  await expect(spaceScoreBadge).toHaveCSS('font-weight', '400');
+  await expect(spaceScoreBadge).toHaveCSS('font-size', '14px');
+  await expect(spaceScoreBadge).toHaveCSS('border-top-style', 'none');
+  const spaceCardBox = await storyCards.first().boundingBox();
+  const spaceScoreBadgeBox = await spaceScoreBadge.boundingBox();
+  const spaceMetaBox = await storyCards.first().locator('.news-meta').boundingBox();
+  if (!spaceCardBox || !spaceScoreBadgeBox || !spaceMetaBox) {
+    throw new Error('Не отображаются карточка, метаданные или бейдж веса');
+  }
+  expect(
+    Math.abs(
+      spaceCardBox.x + spaceCardBox.width - (spaceScoreBadgeBox.x + spaceScoreBadgeBox.width)
+        - (spaceCardBox.y + spaceCardBox.height - (spaceScoreBadgeBox.y + spaceScoreBadgeBox.height)),
+    ),
+  ).toBeLessThan(1);
+  expect(
+    Math.abs(
+      spaceScoreBadgeBox.y + spaceScoreBadgeBox.height / 2 - (spaceMetaBox.y + spaceMetaBox.height / 2),
+    ),
+  ).toBeLessThan(3);
   await expect(storyCards.nth(1).locator('.news-topics span.is-profile-interest'))
     .toHaveText('Биология и эволюция');
   await expect(storyCards.nth(1).locator('.news-topics span:text-is("Здоровье, медицина и питание")'))

@@ -57,6 +57,35 @@ function UnavailableFeeds({ feeds }: { feeds: NewsFeed[] }) {
   );
 }
 
+function DirectionArrowIcon({ isUp, size }: { isUp: boolean; size: number }) {
+  return (
+    <svg
+      aria-hidden="true"
+      focusable="false"
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {isUp ? (
+        <>
+          <path d="M12 19V5" />
+          <path d="m5 12 7-7 7 7" />
+        </>
+      ) : (
+        <>
+          <path d="M12 5v14" />
+          <path d="m19 12-7 7-7-7" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
   const [state, setState] = useState<NewsState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -328,30 +357,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                         role="img"
                         aria-label={topicContribution > 0 ? 'Выше в подборке' : 'Ниже в подборке'}
                       >
-                        <svg
-                          aria-hidden="true"
-                          focusable="false"
-                          viewBox="0 0 24 24"
-                          width="16"
-                          height="16"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          {topicContribution > 0 ? (
-                            <>
-                              <path d="M12 19V5" />
-                              <path d="m5 12 7-7 7 7" />
-                            </>
-                          ) : (
-                            <>
-                              <path d="M12 5v14" />
-                              <path d="m19 12-7 7-7-7" />
-                            </>
-                          )}
-                        </svg>
+                        <DirectionArrowIcon isUp={topicContribution > 0} size={16} />
                       </span>
                     )}
                   </li>
@@ -384,6 +390,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
               }
               return newsTopicLabels[left].localeCompare(newsTopicLabels[right], 'ru');
             });
+            const articleScore = item.reasons.reduce((sum, reason) => sum + reason.score, 0);
             return (
               <li className="news-card" key={item.id}>
                 {item.topics && item.topics.length > 0 && (
@@ -533,15 +540,27 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                   </div>
                 )}
                 <p className="news-meta">
-                  <span>{item.source}</span>
-                  {item.rss_categories.length > 0 && (
-                    <>
-                      {' · '}
-                      {[...new Set(item.rss_categories)].map((category) => rssCategoryLabels[category]).join(', ')}
-                    </>
+                  <span className="news-meta-text">
+                    <span>{item.source}</span>
+                    {item.rss_categories.length > 0 && (
+                      <>
+                        {' · '}
+                        {[...new Set(item.rss_categories)].map((category) => rssCategoryLabels[category]).join(', ')}
+                      </>
+                    )}
+                    {' · '}
+                    <time dateTime={item.published_at}>{dateFormatter.format(new Date(item.published_at))}</time>
+                  </span>
+                  {articleScore !== 0 && (
+                    <span
+                      className={`news-score-badge${articleScore > 0 ? ' is-up' : ' is-down'}`}
+                      role="img"
+                      aria-label={`Вес новости в подборке: ${articleScore > 0 ? `+${articleScore}` : articleScore}`}
+                    >
+                      <DirectionArrowIcon isUp={articleScore > 0} size={12} />
+                      {articleScore > 0 ? `+${articleScore}` : articleScore}
+                    </span>
                   )}
-                  {' · '}
-                  <time dateTime={item.published_at}>{dateFormatter.format(new Date(item.published_at))}</time>
                 </p>
               </li>
             );
