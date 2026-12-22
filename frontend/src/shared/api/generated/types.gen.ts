@@ -106,6 +106,26 @@ export type NewsAdaptationRead = {
 };
 
 /**
+ * NewsCollectResult
+ *
+ * Итог одного прохода сбора RSS: прочитанные ленты и добавленные статьи.
+ */
+export type NewsCollectResult = {
+    /**
+     * Feeds Read
+     */
+    feeds_read: number;
+    /**
+     * Articles Added
+     */
+    articles_added: number;
+    /**
+     * Unavailable Feeds
+     */
+    unavailable_feeds: Array<string>;
+};
+
+/**
  * NewsFeed
  */
 export type NewsFeed = {
@@ -812,3 +832,38 @@ export type LoadNewsSnapshotApiNewsManagementLoadSnapshotPostResponses = {
 };
 
 export type LoadNewsSnapshotApiNewsManagementLoadSnapshotPostResponse = LoadNewsSnapshotApiNewsManagementLoadSnapshotPostResponses[keyof LoadNewsSnapshotApiNewsManagementLoadSnapshotPostResponses];
+
+export type CollectNewsFromRssApiNewsManagementCollectPostData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/news/management/collect';
+};
+
+export type CollectNewsFromRssApiNewsManagementCollectPostErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Новости уже есть в базе
+     */
+    409: unknown;
+    /**
+     * RSS-ленты временно недоступны
+     */
+    502: unknown;
+};
+
+export type CollectNewsFromRssApiNewsManagementCollectPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: NewsCollectResult;
+};
+
+export type CollectNewsFromRssApiNewsManagementCollectPostResponse = CollectNewsFromRssApiNewsManagementCollectPostResponses[keyof CollectNewsFromRssApiNewsManagementCollectPostResponses];

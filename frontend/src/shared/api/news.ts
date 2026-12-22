@@ -1,8 +1,10 @@
 import type {
+  CollectNewsFromRssApiNewsManagementCollectPostData,
   DeleteAllArticlesApiNewsManagementArticlesDeleteData,
   ListNewsApiNewsGetData,
   LoadNewsSnapshotApiNewsManagementLoadSnapshotPostData,
   NewsAdaptationRead,
+  NewsCollectResult,
   NewsFeed,
   NewsItem,
   NewsRatingValue,
@@ -21,6 +23,8 @@ const managementArticlesPath: DeleteAllArticlesApiNewsManagementArticlesDeleteDa
   '/api/news/management/articles';
 const loadSnapshotPath: LoadNewsSnapshotApiNewsManagementLoadSnapshotPostData['url'] =
   '/api/news/management/load-snapshot';
+const collectPath: CollectNewsFromRssApiNewsManagementCollectPostData['url'] =
+  '/api/news/management/collect';
 const maxCandidates = 120;
 const timestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -173,6 +177,36 @@ export async function loadNewsSnapshot(): Promise<NewsSnapshotLoadResult> {
   }
   const result: unknown = await response.json();
   if (!isSnapshotLoadResult(result)) {
+    throw new Error('Invalid news API response');
+  }
+  return result;
+}
+
+function isCollectResult(value: unknown): value is NewsCollectResult {
+  return isRecord(value)
+    && typeof value.feeds_read === 'number'
+    && Number.isInteger(value.feeds_read)
+    && value.feeds_read >= 0
+    && typeof value.articles_added === 'number'
+    && Number.isInteger(value.articles_added)
+    && value.articles_added >= 0
+    && Array.isArray(value.unavailable_feeds)
+    && value.unavailable_feeds.every((feed: unknown) => typeof feed === 'string');
+}
+
+export async function collectNewsFromRss(): Promise<NewsCollectResult> {
+  const response = await apiRequest(collectPath, { method: 'POST' }, 60_000);
+  if (response.status === 409) {
+    throw new Error('Новости уже есть в базе — сначала удалите все новости.');
+  }
+  if (response.status === 502) {
+    throw new Error('RSS-ленты временно недоступны.');
+  }
+  if (response.status !== 200) {
+    throw new Error(`News API returned HTTP ${response.status}`);
+  }
+  const result: unknown = await response.json();
+  if (!isCollectResult(result)) {
     throw new Error('Invalid news API response');
   }
   return result;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { deleteAllNewsArticles, loadNewsSnapshot } from '../../shared/api/news';
+import { collectNewsFromRss, deleteAllNewsArticles, loadNewsSnapshot } from '../../shared/api/news';
 import './news-admin.css';
 
 type NewsAdminTileProps = {
@@ -13,8 +13,9 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
   const [isConfirming, setIsConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isLoadingSnapshot, setIsLoadingSnapshot] = useState(false);
+  const [isCollecting, setIsCollecting] = useState(false);
   const [message, setMessage] = useState<ActionMessage | null>(null);
-  const isBusy = isDeleting || isLoadingSnapshot;
+  const isBusy = isDeleting || isLoadingSnapshot || isCollecting;
 
   async function handleConfirmDelete() {
     setIsDeleting(true);
@@ -56,6 +57,32 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
     }
   }
 
+  async function handleCollectFromRss() {
+    setIsCollecting(true);
+    setMessage(null);
+    try {
+      const result = await collectNewsFromRss();
+      const unavailable = result.unavailable_feeds.length > 0
+        ? ` Недоступные ленты: ${result.unavailable_feeds.join(', ')}.`
+        : '';
+      setMessage({
+        kind: 'success',
+        text: `Собрано из RSS: добавлено статей ${result.articles_added}, прочитано лент `
+          + `${result.feeds_read}.${unavailable} Лента ниже обновится.`,
+      });
+      onNewsChanged();
+    } catch (error) {
+      const knownMessage = error instanceof Error
+        && (error.message.startsWith('Новости уже есть') || error.message.startsWith('RSS-ленты'));
+      setMessage({
+        kind: 'error',
+        text: knownMessage ? error.message : 'Не удалось собрать новости из RSS. Попробуйте ещё раз.',
+      });
+    } finally {
+      setIsCollecting(false);
+    }
+  }
+
   return (
     <section className="dashboard-tile dashboard-news-admin" aria-labelledby="news-admin-title">
       <h2 id="news-admin-title">
@@ -63,7 +90,8 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
       </h2>
       <p className="dashboard-note">
         Служебная плитка: удаление затронет все статьи в базе, их отметки и адаптацию.
-        Профили и привычки сохранятся. Дамп можно загрузить, только когда новостей в базе нет.
+        Профили и привычки сохранятся. Дамп и сбор из RSS можно выполнить, только когда
+        новостей в базе нет.
       </p>
       {!canManage && (
         <p className="dashboard-note">Сначала откроется гостевая сессия — тогда плитка станет активной.</p>
@@ -96,6 +124,14 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
             >
               {isLoadingSnapshot ? 'Загружаем дамп…' : 'Загрузить из дампа'}
             </button>
+            <button
+              type="button"
+              className="dashboard-button"
+              disabled={!canManage || isBusy}
+              onClick={() => void handleCollectFromRss()}
+            >
+              {isCollecting ? 'Собираем из RSS…' : 'Собрать из RSS'}
+            </button>
           </>
         )}
         {isConfirming && (
@@ -122,6 +158,11 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
       {isLoadingSnapshot && (
         <p role="status" className="dashboard-note">
           Загружаем дамп… Обычно это занимает несколько секунд.
+        </p>
+      )}
+      {isCollecting && (
+        <p role="status" className="dashboard-note">
+          Собираем новости из RSS… Обычно несколько секунд; при недоступных источниках — до ~40 секунд.
         </p>
       )}
     </section>

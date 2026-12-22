@@ -1,5 +1,5 @@
-export function apiRequest(path: `/api/${string}`, init?: RequestInit) {
-  const timeout = AbortSignal.timeout(10_000);
+export function apiRequest(path: `/api/${string}`, init?: RequestInit, timeoutMs = 10_000) {
+  const timeout = AbortSignal.timeout(timeoutMs);
   return fetch(path, {
     ...init,
     mode: 'same-origin',

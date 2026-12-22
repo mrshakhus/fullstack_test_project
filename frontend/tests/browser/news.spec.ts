@@ -75,11 +75,19 @@ async function stubApi(page: Page, news: (route: Route) => Promise<void>, option
   newsAction?: (route: Route) => Promise<void>;
   managementDelete?: (route: Route) => Promise<void>;
   managementLoad?: (route: Route) => Promise<void>;
+  managementCollect?: (route: Route) => Promise<void>;
 } = {}) {
   const newsRequests: string[] = [];
   await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
+    const isManagementCollect = pathname === '/api/news/management/collect'
+      && request.method() === 'POST';
+    if (isManagementCollect) {
+      if (options.managementCollect) await options.managementCollect(route);
+      else await route.abort();
+      return;
+    }
     const isManagementLoad = pathname === '/api/news/management/load-snapshot'
       && request.method() === 'POST';
     if (isManagementLoad) {
@@ -231,6 +239,11 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
       .getByRole('button', { name: 'Загрузить из дампа' });
     await expect(loadSnapshot).toBeFocused();
     await expect(loadSnapshot).toHaveCSS('outline-style', 'solid');
+    await page.keyboard.press('Tab');
+    const collectFromRss = page.getByRole('region', { name: /Проверка новостей/ })
+      .getByRole('button', { name: 'Собрать из RSS' });
+    await expect(collectFromRss).toBeFocused();
+    await expect(collectFromRss).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Tab');
     await expect(links.first()).toBeFocused();
     await expect(links.first()).toHaveCSS('outline-style', 'solid');
@@ -881,3 +894,66 @@ test('служебная плитка показывает причину отк
     'Новости уже есть в базе — сначала удалите все новости.',
   );
 });
+
+test('служебная плитка собирает новости из RSS на пустую базу и обновляет ленту', async ({ page }) => {
+  const collectResponse = pauseResponse();
+  let collected = false;
+  let collectRequests = 0;
+  const requests = await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: collected ? [first] : [],
+  } satisfies NewsRead }), {
+    managementCollect: async (route) => {
+      collectRequests += 1;
+      await collectResponse.wait;
+      collected = true;
+      await route.fulfill({ json: {
+        feeds_read: 6,
+        articles_added: 258,
+        unavailable_feeds: [],
+      } });
+    },
+  });
+
+  await page.goto('/');
+  const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+  const newsTile = page.getByRole('region', { name: 'Новости' });
+  await expect(newsTile.getByText('Пока нет новостей.', { exact: true })).toBeVisible();
+  const collectButton = adminTile.getByRole('button', { name: 'Собрать из RSS' });
+
+  await collectButton.click();
+
+  await expect(adminTile.getByRole('status')).toHaveText(
+    'Собираем новости из RSS… Обычно несколько секунд; при недоступных источниках — до ~40 секунд.',
+  );
+  await expect(adminTile.getByRole('button', { name: 'Собираем из RSS…' })).toBeDisabled();
+  await expect(adminTile.getByRole('button', { name: 'Удалить все новости' })).toBeDisabled();
+  collectResponse.release();
+  await expect(adminTile.getByRole('status')).toHaveText(
+    'Собрано из RSS: добавлено статей 258, прочитано лент 6. Лента ниже обновится.',
+  );
+  await expect(newsTile.getByRole('link')).toHaveText(first.title);
+  expect(collectRequests).toBe(1);
+  expect(requests).toEqual([newsPath, newsPath]);
+});
+
+for (const [status, message] of [
+  [409, 'Новости уже есть в базе — сначала удалите все новости.'],
+  [502, 'RSS-ленты временно недоступны.'],
+] as const) {
+  test(`служебная плитка показывает ошибку сбора из RSS при ответе ${status}`, async ({ page }) => {
+    await stubApi(page, (route) => route.fulfill({ json: {
+      ...emptyNews, items: [first],
+    } satisfies NewsRead }), {
+      managementCollect: async (route) => {
+        await route.fulfill({ status, json: { detail: 'Ошибка сбора' } });
+      },
+    });
+
+    await page.goto('/');
+    const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+
+    await adminTile.getByRole('button', { name: 'Собрать из RSS' }).click();
+
+    await expect(adminTile.getByRole('alert')).toHaveText(message);
+  });
+}
