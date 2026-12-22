@@ -9,6 +9,8 @@ export default defineConfig(({ mode }) => {
     server: {
       // Vite uses this as the HMR WebSocket ping interval. Keep the WSL forwarding path active.
       ws: { timeout: 5_000 },
+      // Bind mount from the host may not deliver file events into the container.
+      watch: { usePolling: true, interval: 1_000 },
       proxy: {
         '/api': {
           target: API_PROXY_TARGET || 'http://127.0.0.1:8031',
