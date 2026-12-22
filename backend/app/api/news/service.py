@@ -6,13 +6,16 @@ from uuid import UUID
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.news.feeds import FEEDS, RssCategory
+from app.api.news.ingestion import collect_news_once
 from app.api.news.ranking import rank_news
+from app.api.news.rss import create_rss_client
 from app.api.news.schemas import (
     FeedStatus,
     NewsAdaptationRead,
+    NewsCollectResult,
     NewsFeed,
     NewsItem,
     NewsRatingValue,
@@ -78,6 +81,24 @@ class NewsSnapshotUnavailableError(RuntimeError):
     """Файл дампа новостей недоступен для чтения."""
 
     public_message = "Файл дампа новостей недоступен"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
+
+class NewsArticlesNotEmptyError(ValueError):
+    """В базе уже есть новости, поэтому сбор с нуля запрещён."""
+
+    public_message = "Новости уже есть в базе"
+
+    def __init__(self) -> None:
+        super().__init__(self.public_message)
+
+
+class NewsCollectionUnavailableError(RuntimeError):
+    """Ни одна RSS-лента не была прочитана во время сбора."""
+
+    public_message = "RSS-ленты временно недоступны"
 
     def __init__(self) -> None:
         super().__init__(self.public_message)
@@ -278,6 +299,27 @@ class NewsService:
             articles_inserted=counts["news_articles"],
             feed_links_inserted=counts["news_article_feeds"],
             feed_statuses_inserted=counts["news_feed_statuses"],
+        )
+
+    async def collect_from_rss(
+        self, session_maker: async_sessionmaker[AsyncSession]
+    ) -> NewsCollectResult:
+        """Собирает новости из RSS на пустую базу без разметки тем.
+
+        Транзакцией владеет сам сборщик; эта операция открывается только при
+        пустой `news_articles`, сетевой клиент на непустой базе не создаётся.
+        """
+        has_articles = await self.session.scalar(select(NewsArticle.id).limit(1)) is not None
+        if has_articles:
+            raise NewsArticlesNotEmptyError()
+        async with create_rss_client() as client:
+            collection = await collect_news_once(client, session_maker)
+        if collection.feeds_read == 0:
+            raise NewsCollectionUnavailableError()
+        return NewsCollectResult(
+            feeds_read=collection.feeds_read,
+            articles_added=collection.articles_added,
+            unavailable_feeds=list(collection.unavailable_feeds),
         )
 
     async def _lock_profile(self, guest_id: UUID) -> UUID:

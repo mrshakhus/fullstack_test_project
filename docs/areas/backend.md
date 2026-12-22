@@ -280,6 +280,15 @@ cookie (`401`) и совпадающий `Origin` (`403`). Если профил
 (`articles_inserted`, `feed_links_inserted`, `feed_statuses_inserted`). Ответы помечены
 `Cache-Control: no-store`.
 
+`POST /api/news/management/collect` без тела собирает новости только из RSS на пустую базу
+без разметки тем. Нужны гостевая сессия (`401`) и совпадающий `Origin` (`403`); сохранённый
+профиль не требуется. Если в `news_articles` уже есть статьи — `409` без сетевых вызовов;
+если не прочиталась ни одна лента — `502`. В остальном действуют правила ручного сбора:
+параллельный опрос ScienceDaily, постраничный NASA, дедупликация по URL, статьи сохраняются
+с `news_topics = NULL`, обновляются связи с лентами и их статусы. Успех — `200` с полями
+`feeds_read`, `articles_added` и `unavailable_feeds`. Ответы помечены
+`Cache-Control: no-store`.
+
 | ID ленты | Источник и RSS | Рубрика | Допустимые ссылки |
 |---|---|---|---|
 | `sciencedaily-science` | Science Daily: [Science] | `science` | `www.sciencedaily.com/releases/…` |

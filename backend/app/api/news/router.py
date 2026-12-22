@@ -1,20 +1,27 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.guest_session.dependencies import read_guest_id, require_guest_id, require_same_origin
-from app.api.news.schemas import NewsRatingWrite, NewsRead, NewsSnapshotLoadResult
+from app.api.news.schemas import (
+    NewsCollectResult,
+    NewsRatingWrite,
+    NewsRead,
+    NewsSnapshotLoadResult,
+)
 from app.api.news.service import (
     NewsArticleNotFoundError,
+    NewsArticlesNotEmptyError,
     NewsArticleWithoutTopicsError,
+    NewsCollectionUnavailableError,
     NewsProfileNotFoundError,
     NewsService,
     NewsSnapshotNotEmptyError,
     NewsSnapshotUnavailableError,
 )
 from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
-from app.db.session import get_async_session
+from app.db.session import get_async_session, get_async_session_maker
 
 router = APIRouter(prefix="/news", tags=["news"])
 
@@ -133,3 +140,25 @@ async def load_news_snapshot(
         raise HTTPException(status_code=409, detail=str(error)) from error
     except NewsSnapshotUnavailableError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@router.post(
+    "/management/collect",
+    dependencies=[Depends(require_same_origin), Depends(require_guest_id)],
+    responses={
+        401: GUEST_SESSION_REQUIRED,
+        403: ORIGIN_FORBIDDEN,
+        409: {"description": NewsArticlesNotEmptyError.public_message},
+        502: {"description": NewsCollectionUnavailableError.public_message},
+    },
+)
+async def collect_news_from_rss(
+    session: AsyncSession = Depends(get_async_session),
+    session_maker: async_sessionmaker[AsyncSession] = Depends(get_async_session_maker),
+) -> NewsCollectResult:
+    try:
+        return await NewsService(session).collect_from_rss(session_maker)
+    except NewsArticlesNotEmptyError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except NewsCollectionUnavailableError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error

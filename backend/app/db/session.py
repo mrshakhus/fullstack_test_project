@@ -35,10 +35,20 @@ def create_database(settings: Settings) -> Database:
     )
 
 
-async def get_async_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """Выдаёт сессию текущего приложения; commit остаётся ответственностью service."""
+def _get_database(request: Request) -> Database:
     database = getattr(request.app.state, "database", None)
     if not isinstance(database, Database):
         raise RuntimeError("Database is unavailable; application lifespan must be running.")
+    return database
+
+
+async def get_async_session(request: Request) -> AsyncIterator[AsyncSession]:
+    """Выдаёт сессию текущего приложения; commit остаётся ответственностью service."""
+    database = _get_database(request)
     async with database.session_maker() as session:
         yield session
+
+
+def get_async_session_maker(request: Request) -> async_sessionmaker[AsyncSession]:
+    """Возвращает фабрику сессий приложения для операций с собственными транзакциями."""
+    return _get_database(request).session_maker

@@ -80,3 +80,11 @@ class NewsSnapshotLoadResult(BaseModel):
     articles_inserted: int
     feed_links_inserted: int
     feed_statuses_inserted: int
+
+
+class NewsCollectResult(BaseModel):
+    """Итог одного прохода сбора RSS: прочитанные ленты и добавленные статьи."""
+
+    feeds_read: int
+    articles_added: int
+    unavailable_feeds: list[str]
