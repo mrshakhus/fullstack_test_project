@@ -121,7 +121,7 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
           : 'Не удалось разметить пачку. Попробуйте ещё раз.';
         setMessage({ kind: 'error', text });
       } else if (status.batches_processed === 0) {
-        setMessage({ kind: 'success', text: 'Новостей без разметки нет.' });
+        setMessage({ kind: 'success', text: 'Все новости уже с метками.' });
       } else {
         const remaining = status.pending_remaining === null
           ? ''

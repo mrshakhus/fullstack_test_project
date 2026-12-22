@@ -1038,6 +1038,42 @@ test('служебная плитка размечает одну пачку и�
   expect(requests).toEqual([newsPath, newsPath]);
 });
 
+test('служебная плитка сразу сообщает, что все новости уже с метками', async ({ page }) => {
+  let statusRequests = 0;
+  const requests = await stubApi(page, (route) => route.fulfill({ json: {
+    ...emptyNews, items: [first],
+  } satisfies NewsRead }), {
+    managementAssign: async (route) => {
+      await route.fulfill({ status: 202, json: {
+        state: 'succeeded',
+        batches_processed: 0,
+        articles_updated: 0,
+        pending_remaining: 0,
+        error: null,
+      } });
+    },
+    managementAssignStatus: async (route) => {
+      statusRequests += 1;
+      await route.fulfill({ json: {
+        state: 'succeeded',
+        batches_processed: 0,
+        articles_updated: 0,
+        pending_remaining: 0,
+        error: null,
+      } });
+    },
+  });
+
+  await page.goto('/');
+  const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
+
+  await adminTile.getByRole('button', { name: 'Определить темы пачки' }).click();
+
+  await expect(adminTile.getByRole('status')).toHaveText('Все новости уже с метками.');
+  expect(statusRequests).toBe(0);
+  expect(requests).toEqual([newsPath]);
+});
+
 test('служебная плитка показывает ошибку разметки при ответе 503', async ({ page }) => {
   await stubApi(page, (route) => route.fulfill({ json: {
     ...emptyNews, items: [first],

@@ -651,24 +651,29 @@ async def test_assign_topics_labels_only_first_pending_batch(
 
 async def test_assign_topics_without_pending_returns_zeros_without_http(
     cloudflare_client: httpx.AsyncClient,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    clean_feed_statuses: None,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Без ожидающих статей пачка не отправляется в Cloudflare и ответ нулевой."""
+    """Без ожидающих статей задача сразу succeeded: клиент Cloudflare даже не создаётся."""
     await _start_session(cloudflare_client)
+    await _store_article_with_relations(session_factory, article_urls)
     requests: list[dict[str, object]] = []
-    _patch_cloudflare_client(monkeypatch, requests=requests)
+    factory_calls: list[int] = []
+    _patch_cloudflare_client(monkeypatch, requests=requests, factory_calls=factory_calls)
 
     response = await cloudflare_client.post(_ASSIGN_TOPICS_PATH, headers={"Origin": _ORIGIN})
 
     assert response.status_code == 202
-    status = await _wait_for_assign_status(cloudflare_client, NewsAssignTopicsState.SUCCEEDED)
-    assert status == {
+    assert response.json() == {
         "state": NewsAssignTopicsState.SUCCEEDED,
         "batches_processed": 0,
         "articles_updated": 0,
         "pending_remaining": 0,
         "error": None,
     }
+    assert factory_calls == []
     assert requests == []
 
 

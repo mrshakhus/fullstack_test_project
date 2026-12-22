@@ -371,14 +371,24 @@ class NewsService:
 
         Проверка состояния и создание задачи происходят без await между ними,
         поэтому два одновременных запроса не породят вторую пачку в Workers AI.
+        Если ожидающих статей нет, задача сразу завершается успешным снапшотом
+        без создания клиента Cloudflare.
         """
         if job.state == NewsAssignTopicsState.RUNNING:
             return self._assign_topics_snapshot(job)
-        job.state = NewsAssignTopicsState.RUNNING
+        pending_total = await self._count_pending_topics(self.session)
+        if job.state == NewsAssignTopicsState.RUNNING:
+            return self._assign_topics_snapshot(job)
         job.batches_processed = 0
         job.articles_updated = 0
-        job.pending_remaining = None
         job.error = None
+        if pending_total == 0:
+            job.state = NewsAssignTopicsState.SUCCEEDED
+            job.pending_remaining = 0
+            job.task = None
+            return self._assign_topics_snapshot(job)
+        job.state = NewsAssignTopicsState.RUNNING
+        job.pending_remaining = None
         job.task = asyncio.create_task(
             self._run_assign_topics_job(session_maker, account_id, api_token, job)
         )
