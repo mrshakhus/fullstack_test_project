@@ -252,17 +252,17 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
     await expect(deleteAllNews).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Tab');
     const loadSnapshot = page.getByRole('region', { name: /Проверка новостей/ })
-      .getByRole('button', { name: 'Загрузить из дампа' });
+      .getByRole('button', { name: 'Загрузить из дампа готовые (с темами уже, без Cloudflare AI)' });
     await expect(loadSnapshot).toBeFocused();
     await expect(loadSnapshot).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Tab');
     const collectFromRss = page.getByRole('region', { name: /Проверка новостей/ })
-      .getByRole('button', { name: 'Собрать из RSS' });
+      .getByRole('button', { name: 'Собрать из RSS (без тем)' });
     await expect(collectFromRss).toBeFocused();
     await expect(collectFromRss).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Tab');
     const assignTopics = page.getByRole('region', { name: /Проверка новостей/ })
-      .getByRole('button', { name: 'Разметить пачку' });
+      .getByRole('button', { name: 'Определить темы пачки (до 20 новостей, через Cloudflare AI)' });
     await expect(assignTopics).toBeFocused();
     await expect(assignTopics).toHaveCSS('outline-style', 'solid');
     await page.keyboard.press('Tab');
@@ -887,7 +887,7 @@ test('служебная плитка загружает дамп на пуст�
   const newsTile = page.getByRole('region', { name: 'Новости' });
   await expect(newsTile.getByText('Пока нет новостей.', { exact: true })).toBeVisible();
 
-  await adminTile.getByRole('button', { name: 'Загрузить из дампа' }).click();
+  await adminTile.getByRole('button', { name: 'Загрузить из дампа готовые (с темами уже, без Cloudflare AI)' }).click();
 
   await expect(adminTile.getByRole('status')).toHaveText(
     'Дамп загружен: статей 1, связей с лентами 2, статусов лент 6. Лента ниже обновится.',
@@ -909,7 +909,7 @@ test('служебная плитка показывает причину отк
   await page.goto('/');
   const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
 
-  await adminTile.getByRole('button', { name: 'Загрузить из дампа' }).click();
+  await adminTile.getByRole('button', { name: 'Загрузить из дампа готовые (с темами уже, без Cloudflare AI)' }).click();
 
   await expect(adminTile.getByRole('alert')).toHaveText(
     'Новости уже есть в базе — сначала удалите все новости.',
@@ -939,7 +939,7 @@ test('служебная плитка собирает новости из RSS �
   const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
   const newsTile = page.getByRole('region', { name: 'Новости' });
   await expect(newsTile.getByText('Пока нет новостей.', { exact: true })).toBeVisible();
-  const collectButton = adminTile.getByRole('button', { name: 'Собрать из RSS' });
+  const collectButton = adminTile.getByRole('button', { name: 'Собрать из RSS (без тем)' });
 
   await collectButton.click();
 
@@ -973,7 +973,7 @@ for (const [status, message] of [
     await page.goto('/');
     const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
 
-    await adminTile.getByRole('button', { name: 'Собрать из RSS' }).click();
+    await adminTile.getByRole('button', { name: 'Собрать из RSS (без тем)' }).click();
 
     await expect(adminTile.getByRole('alert')).toHaveText(message);
   });
@@ -1009,7 +1009,7 @@ test('служебная плитка размечает одну пачку и�
 
   await page.goto('/');
   const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
-  const assignButton = adminTile.getByRole('button', { name: 'Разметить пачку' });
+  const assignButton = adminTile.getByRole('button', { name: 'Определить темы пачки (до 20 новостей, через Cloudflare AI)' });
 
   await assignButton.click();
 
@@ -1041,7 +1041,7 @@ test('служебная плитка показывает ошибку разм
   await page.goto('/');
   const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
 
-  await adminTile.getByRole('button', { name: 'Разметить пачку' }).click();
+  await adminTile.getByRole('button', { name: 'Определить темы пачки (до 20 новостей, через Cloudflare AI)' }).click();
 
   await expect(adminTile.getByRole('alert')).toHaveText('Сервис разметки не настроен.');
 });
@@ -1073,7 +1073,7 @@ test('служебная плитка показывает ошибку разм
   await page.goto('/');
   const adminTile = page.getByRole('region', { name: /Проверка новостей/ });
 
-  await adminTile.getByRole('button', { name: 'Разметить пачку' }).click();
+  await adminTile.getByRole('button', { name: 'Определить темы пачки (до 20 новостей, через Cloudflare AI)' }).click();
 
   await expect(adminTile.getByRole('alert')).toHaveText(
     'Сервис разметки Cloudflare временно недоступен',

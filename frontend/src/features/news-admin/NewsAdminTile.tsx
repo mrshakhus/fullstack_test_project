@@ -162,7 +162,7 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
               disabled={!canManage || isBusy}
               onClick={() => void handleLoadSnapshot()}
             >
-              {isLoadingSnapshot ? 'Загружаем дамп…' : 'Загрузить из дампа'}
+              {isLoadingSnapshot ? 'Загружаем дамп…' : 'Загрузить из дампа готовые (с темами уже, без Cloudflare AI)'}
             </button>
             <button
               type="button"
@@ -170,7 +170,7 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
               disabled={!canManage || isBusy}
               onClick={() => void handleCollectFromRss()}
             >
-              {isCollecting ? 'Собираем из RSS…' : 'Собрать из RSS'}
+              {isCollecting ? 'Собираем из RSS…' : 'Собрать из RSS (без тем)'}
             </button>
             <button
               type="button"
@@ -178,7 +178,7 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
               disabled={!canManage || isBusy}
               onClick={() => void handleAssignTopics()}
             >
-              {isAssigning ? 'Размечаем пачку…' : 'Разметить пачку'}
+              {isAssigning ? 'Размечаем пачку…' : 'Определить темы пачки (до 20 новостей, через Cloudflare AI)'}
             </button>
           </>
         )}
