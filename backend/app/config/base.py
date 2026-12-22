@@ -37,19 +37,8 @@ class Settings(BaseSettings):
         )
 
 
-class ApiSettings(Settings):
-    """Конфигурация API: настройки БД и параметры гостевых сессий."""
-
-    guest_session_secret: SecretStr = Field(min_length=32)
-    guest_session_secure: bool = True
-
-    @property
-    def guest_session_key(self) -> bytes:
-        return self.guest_session_secret.get_secret_value().encode("utf-8")
-
-
-class NewsWorkerSettings(Settings):
-    """Конфигурация воркера новостей: настройки БД и необязательные параметры Workers AI."""
+class _CloudflareSettings(Settings):
+    """Настройки БД с необязательными параметрами Workers AI."""
 
     cloudflare_account_id: str | None = None
     cloudflare_api_token: SecretStr | None = None
@@ -67,6 +56,21 @@ class NewsWorkerSettings(Settings):
         if value is not None and not value.get_secret_value().strip():
             return None
         return value
+
+
+class ApiSettings(_CloudflareSettings):
+    """Конфигурация API: настройки БД и параметры гостевых сессий."""
+
+    guest_session_secret: SecretStr = Field(min_length=32)
+    guest_session_secure: bool = True
+
+    @property
+    def guest_session_key(self) -> bytes:
+        return self.guest_session_secret.get_secret_value().encode("utf-8")
+
+
+class NewsWorkerSettings(_CloudflareSettings):
+    """Конфигурация воркера новостей: настройки БД и необязательные параметры Workers AI."""
 
 
 class _RuntimeSettings(Settings):
