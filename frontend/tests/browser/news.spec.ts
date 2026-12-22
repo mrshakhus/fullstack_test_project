@@ -562,7 +562,8 @@ test('отметка уходит в API, а порядок и состояни�
   await expect(ratedReasons.getByText('Космос и астрономия', { exact: true })).toBeVisible();
   await expect(tile.getByRole('heading', { name: /Адаптация подборки/ })).toContainText('Отметок: 1');
   const ratedAdaptationRow = tile.getByRole('list', { name: 'Веса тем новостей' }).getByRole('listitem');
-  await expect(ratedAdaptationRow).toHaveText(/Космос и астрономия.*ниже в подборке/);
+  await expect(ratedAdaptationRow).toHaveText('Космос и астрономия');
+  await expect(ratedAdaptationRow.getByRole('img', { name: 'Ниже в подборке' })).toBeVisible();
   const ratedTopicLabel = ratedAdaptationRow.locator('.news-adaptation-topic-label.is-profile-interest');
   await expect(ratedTopicLabel).toHaveText('Космос и астрономия');
   await expect(ratedTopicLabel).toHaveCSS('border-color', 'rgb(28, 96, 69)');
@@ -686,11 +687,11 @@ test('сброс адаптации очищает сводку, но сохра
   const adaptationList = tile.getByRole('list', { name: 'Веса тем новостей' });
   const adaptationRows = adaptationList.getByRole('listitem');
   await expect(adaptationRows).toHaveText([
-    /Энергетика.*ниже в подборке/,
-    /Физика и химия.*ниже в подборке/,
-    /Биология и эволюция.*выше в подборке/,
-    /Космос и астрономия.*выше в подборке/,
-    /История и археология.*выше в подборке/,
+    'Энергетика',
+    'Физика и химия',
+    'Биология и эволюция',
+    'Космос и астрономия',
+    'История и археология',
     'Образование',
   ]);
   const plainNegativeRow = adaptationRows.first();
@@ -702,6 +703,7 @@ test('сброс адаптации очищает сводку, но сохра
     .toHaveCSS('background-color', 'rgb(226, 239, 230)');
   await expect(plainNegativeRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(plainNegativeRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(2);
+  await expect(plainNegativeRow.getByRole('img', { name: 'Ниже в подборке' })).toBeVisible();
   const cancelledRow = adaptationRows.nth(1);
   await expect(cancelledRow.locator('.news-adaptation-topic-label.is-profile-interest'))
     .toHaveText('Физика и химия');
@@ -710,6 +712,7 @@ test('сброс адаптации очищает сводку, но сохра
   await expect(cancelledRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(cancelledRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(0);
   await expect(cancelledRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(0);
+  await expect(cancelledRow.getByRole('img', { name: 'Ниже в подборке' })).toBeVisible();
   const maxRow = adaptationRows.nth(2);
   await expect(maxRow.getByRole('img', { name: 'Вклад темы в подборку: +4' })).toBeVisible();
   await expect(maxRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(4);
@@ -725,6 +728,7 @@ test('сброс адаптации очищает сводку, но сохра
     .toHaveCount(0);
   await expect(plainPositiveRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(plainPositiveRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(1);
+  await expect(plainPositiveRow.getByRole('img', { name: 'Выше в подборке' })).toBeVisible();
   const mixedZeroRow = adaptationRows.nth(5);
   await expect(mixedZeroRow).toHaveText('Образование');
   await expect(mixedZeroRow.locator('.news-adaptation-topic-label.is-profile-interest'))
@@ -733,7 +737,18 @@ test('сброс адаптации очищает сводку, но сохра
   await expect(mixedZeroRow.locator('.news-adaptation-dot')).toHaveCount(4);
   await expect(mixedZeroRow.locator('.news-adaptation-dot.is-positive')).toHaveCount(0);
   await expect(mixedZeroRow.locator('.news-adaptation-dot.is-negative')).toHaveCount(0);
-  await expect(mixedZeroRow.getByText(/в подборке/)).toHaveCount(0);
+  await expect(mixedZeroRow.locator('.news-adaptation-direction')).toHaveCount(0);
+  const firstScaleBox = await plainNegativeRow.locator('.news-adaptation-scale').boundingBox();
+  const mixedScaleBox = await mixedZeroRow.locator('.news-adaptation-scale').boundingBox();
+  const firstDirectionBox = await plainNegativeRow.locator('.news-adaptation-direction')
+    .boundingBox();
+  const positiveDirectionBox = await plainPositiveRow.locator('.news-adaptation-direction')
+    .boundingBox();
+  if (!firstScaleBox || !mixedScaleBox || !firstDirectionBox || !positiveDirectionBox) {
+    throw new Error('Не отображаются шкала или направление адаптации');
+  }
+  expect(Math.abs(mixedScaleBox.x - firstScaleBox.x)).toBeLessThan(1);
+  expect(Math.abs(positiveDirectionBox.x - firstDirectionBox.x)).toBeLessThan(1);
 
   const legend = tile.locator('.news-topics-legend');
   await expect(legend).toContainText('Тема с рамкой — из ваших интересов');

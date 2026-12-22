@@ -282,6 +282,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                 const filledDotClass = !isProfileInterest && weight.weight < 0
                   ? ' is-negative'
                   : ' is-positive';
+                const dotCount = weight.weight < 0 ? 2 : 4;
                 return (
                   <li key={weight.topic}>
                     <span className="news-adaptation-topic">
@@ -296,7 +297,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                       role="img"
                       aria-label={`Вклад темы в подборку: ${topicContribution > 0 ? `+${topicContribution}` : topicContribution}${isProfileInterest ? ' · тема из интересов профиля' : ''}`}
                     >
-                      {Array.from({ length: 4 }, (_, index) => (
+                      {Array.from({ length: dotCount }, (_, index) => (
                         <span
                           key={index}
                           aria-hidden="true"
@@ -306,8 +307,35 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                       ))}
                     </span>
                     {weight.weight !== 0 && (
-                      <span className="news-adaptation-effect">
-                        {weight.weight > 0 ? 'выше в подборке' : 'ниже в подборке'}
+                      <span
+                        className={`news-adaptation-direction${weight.weight > 0 ? ' is-up' : ' is-down'}`}
+                        role="img"
+                        aria-label={weight.weight > 0 ? 'Выше в подборке' : 'Ниже в подборке'}
+                      >
+                        <svg
+                          aria-hidden="true"
+                          focusable="false"
+                          viewBox="0 0 24 24"
+                          width="16"
+                          height="16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          {weight.weight > 0 ? (
+                            <>
+                              <path d="M12 19V5" />
+                              <path d="m5 12 7-7 7 7" />
+                            </>
+                          ) : (
+                            <>
+                              <path d="M12 5v14" />
+                              <path d="m19 12-7 7-7-7" />
+                            </>
+                          )}
+                        </svg>
                       </span>
                     )}
                   </li>
