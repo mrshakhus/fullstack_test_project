@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from uuid import UUID
 
 from sqlalchemy import delete, select
@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.habits.schemas import HabitForDay, HabitHistoryRead, HabitListRead, HabitRead
 from app.db.models import Habit, HabitCompletion
 from app.db.transactions import transactional
+
+_WEEK_WINDOW_LOOKBACK_DAYS = 6
 
 
 class HabitNotFoundError(LookupError):
@@ -33,27 +35,55 @@ class HabitService:
     async def list_for_day(
         self, guest_id: UUID, day: date, *, limit: int, offset: int
     ) -> HabitListRead:
-        completed = (
+        completed_on_selected_day = (
             select(HabitCompletion.habit_id)
             .where(HabitCompletion.habit_id == Habit.id, HabitCompletion.day == day)
             .exists()
         )
         statement = (
-            select(Habit.id, Habit.name, completed)
+            select(Habit.id, Habit.name, completed_on_selected_day)
             .where(Habit.guest_id == guest_id)
             .order_by(Habit.created_at, Habit.id)
             .offset(offset)
             .limit(limit + 1)
         )
         rows = (await self.session.execute(statement)).all()
+        page_rows = rows[:limit]
+        completed_dates_by_habit = await self._completed_dates_by_habit(
+            [habit_id for habit_id, _, _ in page_rows], day
+        )
         return HabitListRead(
             date=day,
             items=[
-                HabitForDay(id=habit_id, name=name, completed=is_completed)
-                for habit_id, name, is_completed in rows[:limit]
+                HabitForDay(
+                    id=habit_id,
+                    name=name,
+                    completed=completed_on_day,
+                    completed_dates=completed_dates_by_habit[habit_id],
+                )
+                for habit_id, name, completed_on_day in page_rows
             ],
             next_offset=offset + limit if len(rows) > limit else None,
         )
+
+    async def _completed_dates_by_habit(
+        self, habit_ids: list[UUID], day: date
+    ) -> dict[UUID, list[date]]:
+        completed_dates_by_habit: dict[UUID, list[date]] = {habit_id: [] for habit_id in habit_ids}
+        if not habit_ids:
+            return completed_dates_by_habit
+        window_start = day - timedelta(days=_WEEK_WINDOW_LOOKBACK_DAYS)
+        statement = (
+            select(HabitCompletion.habit_id, HabitCompletion.day)
+            .where(
+                HabitCompletion.habit_id.in_(habit_ids),
+                HabitCompletion.day.between(window_start, day),
+            )
+            .order_by(HabitCompletion.habit_id, HabitCompletion.day)
+        )
+        for completion_habit_id, completion_day in (await self.session.execute(statement)).all():
+            completed_dates_by_habit[completion_habit_id].append(completion_day)
+        return completed_dates_by_habit
 
     async def _require_owned_habit(self, guest_id: UUID, habit_id: UUID) -> None:
         owned_id = await self.session.scalar(

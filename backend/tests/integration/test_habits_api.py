@@ -55,12 +55,19 @@ async def test_guest_without_profile_can_mark_read_and_unmark_a_calendar_day(
     assert marked.content == b""
     assert marked.headers["cache-control"] == "no-store"
 
-    for day, expected in ((DAY, True), (ADJACENT_DAY, False)):
+    for day, expected, expected_dates in ((DAY, True, [DAY]), (ADJACENT_DAY, False, [DAY])):
         response = await guest.get(HABITS, params={"date": day})
         assert response.status_code == 200
         assert response.json() == {
             "date": day,
-            "items": [{"id": habit_id, "name": "Читать", "completed": expected}],
+            "items": [
+                {
+                    "id": habit_id,
+                    "name": "Читать",
+                    "completed": expected,
+                    "completed_dates": expected_dates,
+                }
+            ],
             "next_offset": None,
         }
     async with session_factory() as reader:
@@ -123,7 +130,9 @@ async def test_habit_pages_are_stable_and_duplicate_names_are_allowed(
         assert page.status_code == 200
         assert page.json() == {
             "date": DAY,
-            "items": [{"id": habit_id, "name": "Читать", "completed": False}],
+            "items": [
+                {"id": habit_id, "name": "Читать", "completed": False, "completed_dates": []}
+            ],
             "next_offset": expected_next,
         }
 
@@ -152,12 +161,110 @@ async def test_pagination_breaks_creation_time_ties_by_uuid(
     assert first.status_code == second.status_code == 200
     assert first.json() == {
         "date": DAY,
-        "items": [{"id": str(smaller_id), "name": "Читать", "completed": False}],
+        "items": [
+            {
+                "id": str(smaller_id),
+                "name": "Читать",
+                "completed": False,
+                "completed_dates": [],
+            }
+        ],
         "next_offset": 1,
     }
     assert second.json() == {
         "date": DAY,
-        "items": [{"id": str(larger_id), "name": "Писать", "completed": False}],
+        "items": [
+            {
+                "id": str(larger_id),
+                "name": "Писать",
+                "completed": False,
+                "completed_dates": [],
+            }
+        ],
+        "next_offset": None,
+    }
+
+
+async def test_list_completed_dates_include_week_boundaries_sorted_and_empty_for_unmarked(
+    new_client: OpenClient,
+) -> None:
+    """В список попадают только даты окна [день − 6, день] по возрастанию.
+
+    Границы выбраны явно от выбранного дня 2026-12-10: 2026-12-03 — день −7,
+    2026-12-04 — день −6, 2026-12-11 — будущая дата относительно выбранного дня.
+    У неотмеченной привычки список дат пуст.
+    """
+    guest = await new_client(start_session=True)
+    marked_id = await _create_habit_via_api(guest)
+    unmarked_id = await _create_habit_via_api(guest)
+    # Отметки вставляются не по порядку, чтобы проверить сортировку по возрастанию.
+    for day in (ADJACENT_DAY, "2026-12-03", DAY, "2026-12-04", "2026-12-07"):
+        assert (await guest.put(f"{HABITS}/{marked_id}/completions/{day}")).status_code == 204
+
+    listing = await guest.get(HABITS, params={"date": DAY})
+
+    assert listing.status_code == 200
+    assert listing.json() == {
+        "date": DAY,
+        "items": [
+            {
+                "id": marked_id,
+                "name": "Читать",
+                "completed": True,
+                "completed_dates": ["2026-12-04", "2026-12-07", DAY],
+            },
+            {
+                "id": unmarked_id,
+                "name": "Читать",
+                "completed": False,
+                "completed_dates": [],
+            },
+        ],
+        "next_offset": None,
+    }
+
+
+async def test_list_completed_dates_are_limited_to_current_page_habits(
+    new_client: OpenClient,
+) -> None:
+    """Каждая страница содержит даты только своих привычек.
+
+    Разные множества дат у двух привычек ловят как протекание чужих дат
+    в карточку, так и группировку дат по позиции вместо habit_id.
+    """
+    guest = await new_client(start_session=True)
+    first_id = await _create_habit_via_api(guest)
+    second_id = await _create_habit_via_api(guest)
+    assert (await guest.put(f"{HABITS}/{first_id}/completions/2026-12-04")).status_code == 204
+    assert (await guest.put(f"{HABITS}/{second_id}/completions/{DAY}")).status_code == 204
+
+    first_page = await guest.get(HABITS, params={"date": DAY, "limit": 1, "offset": 0})
+    assert first_page.status_code == 200
+    assert first_page.json() == {
+        "date": DAY,
+        "items": [
+            {
+                "id": first_id,
+                "name": "Читать",
+                "completed": False,
+                "completed_dates": ["2026-12-04"],
+            }
+        ],
+        "next_offset": 1,
+    }
+
+    second_page = await guest.get(HABITS, params={"date": DAY, "limit": 1, "offset": 1})
+    assert second_page.status_code == 200
+    assert second_page.json() == {
+        "date": DAY,
+        "items": [
+            {
+                "id": second_id,
+                "name": "Читать",
+                "completed": True,
+                "completed_dates": [DAY],
+            }
+        ],
         "next_offset": None,
     }
 
@@ -241,7 +348,9 @@ async def test_foreign_origin_cannot_create_or_change_habits(new_client: OpenCli
         assert response.headers["cache-control"] == "no-store"
     daily = await guest.get(HABITS, params={"date": DAY})
     assert daily.status_code == 200
-    assert daily.json()["items"] == [{"id": habit_id, "name": "Читать", "completed": True}]
+    assert daily.json()["items"] == [
+        {"id": habit_id, "name": "Читать", "completed": True, "completed_dates": [DAY]}
+    ]
     history = await guest.get(history_path, params={"from_date": DAY, "to_date": ADJACENT_DAY})
     assert history.status_code == 200
     assert history.json() == {"completed_dates": [DAY]}
@@ -284,7 +393,9 @@ async def test_create_rejects_invalid_body_without_writing(
     _assert_validation_error(response, ["body", field], error_type=error_type)
     daily = await guest.get(HABITS, params={"date": DAY})
     assert daily.status_code == 200
-    assert daily.json()["items"] == [{"id": existing_id, "name": "Читать", "completed": False}]
+    assert daily.json()["items"] == [
+        {"id": existing_id, "name": "Читать", "completed": False, "completed_dates": []}
+    ]
 
 
 @pytest.mark.parametrize(

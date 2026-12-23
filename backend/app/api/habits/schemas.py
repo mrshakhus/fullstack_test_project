@@ -43,6 +43,7 @@ class HabitRead(BaseModel):
 
 class HabitForDay(HabitRead):
     completed: bool
+    completed_dates: list[date]
 
 
 class HabitListQuery(BaseModel):
