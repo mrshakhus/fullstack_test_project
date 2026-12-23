@@ -63,7 +63,7 @@ export function DashboardPage() {
       <div className="dashboard-grid">
         {session === 'ready' && <ProfileTile onSavedProfileChange={handleSavedProfileChange} />}
 
-        <section className="dashboard-tile" aria-labelledby="calendar-title">
+        <section className="dashboard-tile dashboard-calendar" aria-labelledby="calendar-title">
           <h2 id="calendar-title">Календарь</h2>
           <p className="dashboard-note">Выберите день для отметок привычек, установки, гороскопа, кубика и Таро.</p>
           <label className="dashboard-label" htmlFor="selected-date">Выбранная дата</label>
@@ -75,7 +75,7 @@ export function DashboardPage() {
           <div className="calendar-actions">
             <button type="button" className="dashboard-button" aria-label="Предыдущий день" disabled={selectedDate === firstDay}
               onClick={() => setSelectedDate((day) => shiftDay(day, -1))}>←</button>
-            <button type="button" className="dashboard-button" onClick={() => {
+            <button type="button" className="dashboard-button calendar-today-button" onClick={() => {
               setSelectedDate(localToday());
               setTodayPresses((value) => value + 1);
             }}>Сегодня</button>

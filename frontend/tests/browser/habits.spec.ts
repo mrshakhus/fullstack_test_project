@@ -122,6 +122,14 @@ for (const width of [320, 1280]) {
       else expect(habitsBox.x).toBeGreaterThan(calendarBox.x + calendarBox.width);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const todayButtonBox = await calendar.getByRole('button', { name: 'Сегодня' }).boundingBox();
+    const previousDayButtonBox = await calendar.getByRole('button', { name: 'Предыдущий день' }).boundingBox();
+    expect(todayButtonBox).not.toBeNull();
+    expect(previousDayButtonBox).not.toBeNull();
+    if (todayButtonBox && previousDayButtonBox) {
+      expect(todayButtonBox.y).toBeLessThan(previousDayButtonBox.y);
+      expect(todayButtonBox.width).toBeGreaterThan(previousDayButtonBox.width);
+    }
     const diceRegion = page.getByRole('region', { name: 'Кубик' });
     const diceDocumentY = () => diceRegion.evaluate(
       (element) => element.getBoundingClientRect().top + window.scrollY,

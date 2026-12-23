@@ -171,6 +171,21 @@ body {
   flex: 1 0 auto;
 }
 
+.dashboard-calendar {
+  container-type: inline-size;
+}
+
+@container (max-inline-size: 24rem) {
+  .calendar-actions .calendar-today-button {
+    order: -1;
+    flex: 1 1 100%;
+  }
+
+  .calendar-actions button {
+    flex: 1 1 0;
+  }
+}
+
 .habit-form-controls input {
   flex: 1 1 13rem;
 }
