@@ -88,9 +88,6 @@ for (const width of [320, 1280]) {
     await expect(checkbox).toBeChecked();
     await expect(weekFor(habit.name, 1)).toBeVisible();
     await expect(weekFor(habit.name, 1).locator('[data-completed="true"]')).toHaveCount(1);
-    await expect(weekFor(habit.name, 1).locator('[data-selected="true"][data-completed="true"]')).toHaveCount(1);
-    await expect(weekFor(habit.name, 1).locator('[data-selected="true"]')).toHaveCSS('outline-style', 'solid');
-    await expect(weekFor(habit.name, 1).locator('[data-selected="true"]')).toHaveCSS('outline-color', 'rgb(9, 92, 161)');
     await expect(weekFor(anotherHabit.name, 0)).toBeVisible();
     await expect(weekFor(anotherHabit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
     const profileBox = await profile.boundingBox();
@@ -137,7 +134,7 @@ for (const width of [320, 1280]) {
     await expect(checkbox).toBeFocused();
     await page.keyboard.press('Space');
     await expect(checkbox).toBeChecked();
-    await expect(weekFor(habit.name, 1).locator('[data-selected="true"][data-completed="true"]')).toHaveCount(1);
+    await expect(weekFor(habit.name, 1).locator('[data-completed="true"]')).toHaveCount(1);
     await expect(habits.getByRole('alert')).toHaveCount(0);
 
     await page.keyboard.press('Space');

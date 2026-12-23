@@ -70,7 +70,7 @@ function HabitWeek({ habit, date }: { habit: HabitForDay; date: string }) {
     <div className="habit-week" role="img"
       aria-label={`Отметки за неделю: ${habit.name} — выполнено ${completedCount} из 7`}>
       {weekDays.map((day) => (
-        <span key={day} className="habit-week-day" data-selected={day === date}
+        <span key={day} className="habit-week-day"
           data-completed={habit.completed_dates.includes(day)}>
           <span className="habit-week-dot" aria-hidden="true" />
           <span aria-hidden="true">{weekdayLabel(day)}</span>
