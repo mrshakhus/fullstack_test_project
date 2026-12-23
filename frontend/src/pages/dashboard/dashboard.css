@@ -207,6 +207,79 @@ body {
   font-weight: 650;
 }
 
+.habit-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.habit-month-toggle {
+  flex: none;
+  padding-inline: 0.5rem;
+  padding-block: 0.25rem;
+  white-space: nowrap;
+  min-block-size: 1.75rem;
+  font-weight: 400;
+}
+
+.habit-month-panel {
+  padding: 0.75rem;
+  border: 1px solid #c8d9cf;
+  border-radius: 0.5rem;
+}
+
+.habit-month-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.habit-month-panel-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.habit-month-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+
+.habit-month-title {
+  font-weight: 650;
+}
+
+.habit-month-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0;
+  margin-block-end: 0.25rem;
+  color: #4a6257;
+  font-size: 0.8125rem;
+  text-align: center;
+}
+
+.habit-month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0;
+}
+
+.habit-month-grid .habit-week-day {
+  border: 1px solid #dfe9e1;
+  border-radius: 0;
+  min-block-size: 3.25rem;
+}
+
+.habit-month-blank {
+  border: 1px solid #dfe9e1;
+  min-block-size: 3.25rem;
+}
+
 .habit-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));

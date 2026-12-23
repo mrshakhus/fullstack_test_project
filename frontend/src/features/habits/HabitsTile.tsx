@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, RefObject } from 'react';
 import type { HabitForDay, HabitListRead } from '../../shared/api/generated/types.gen';
-import { createHabit, listHabits, setHabitCompletion } from '../../shared/api/habits';
-import { displayDay, shiftDay, weekdayLabel } from '../../shared/lib/calendar-date';
+import { createHabit, listHabits, loadHabitMonth, setHabitCompletion } from '../../shared/api/habits';
+import { displayDay, monthEnd, monthLabel, monthStart, shiftDay, shiftMonth, weekdayLabel } from '../../shared/lib/calendar-date';
 
 type Feedback = { kind: 'idle' | 'saving' } | { kind: 'error' | 'saved'; message: string };
 
@@ -52,6 +52,7 @@ function HabitForm({ onCreated }: { onCreated: () => void }) {
 }
 
 type LoadedPage = { page: HabitListRead; loadedDate: string; loadedRevision: number };
+type LoadedMonth = { habitId: string; monthStart: string; dates: string[] };
 type ListState =
   | { kind: 'loading' }
   | { kind: 'error' }
@@ -88,6 +89,76 @@ function HabitWeek({ habit, date, disabled, onToggle }: {
     </div>
   );
 }
+function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, disabled, titleRef, onPreviousMonth, onNextMonth, onToggleDay, onCollapse, onRetry }: {
+  habitName: string;
+  monthStartDate: string;
+  loaded: LoadedMonth | undefined;
+  stale: boolean;
+  failed: boolean;
+  disabled: boolean;
+  titleRef: RefObject<HTMLHeadingElement | null>;
+  onPreviousMonth: () => void;
+  onNextMonth: () => void;
+  onToggleDay: (day: string) => Promise<void>;
+  onCollapse: () => void;
+  onRetry: () => void;
+}) {
+  const displayMonthStart = loaded?.monthStart ?? monthStartDate;
+  const monthDays = Array.from({ length: 31 }, (_, index) => shiftDay(displayMonthStart, index))
+    .filter((day) => day <= monthEnd(displayMonthStart));
+  const leadingBlanks = (new Date(`${displayMonthStart}T00:00:00Z`).getUTCDay() + 6) % 7;
+  const dates = loaded?.dates ?? [];
+  const completedCount = monthDays.filter((day) => dates.includes(day)).length;
+  return (
+    <section className="habit-month-panel" id="habit-month-panel" aria-labelledby="habit-month-title" aria-busy={stale}>
+      <div className="habit-month-panel-header">
+        <h3 id="habit-month-title" ref={titleRef} tabIndex={-1}>{habitName}</h3>
+        <button type="button" className="dashboard-button habit-month-toggle"
+          aria-label={`Свернуть месяц: ${habitName}`} aria-expanded={true} aria-controls="habit-month-panel"
+          onClick={onCollapse}>
+          Свернуть <span aria-hidden="true">▴</span>
+        </button>
+      </div>
+      <div className="habit-month-controls">
+        <button type="button" className="dashboard-button habit-month-toggle" aria-label="Предыдущий месяц" onClick={onPreviousMonth}>
+          <span aria-hidden="true">←</span>
+        </button>
+        <span className="habit-month-title">{monthLabel(displayMonthStart)}</span>
+        <button type="button" className="dashboard-button habit-month-toggle" aria-label="Следующий месяц" onClick={onNextMonth}>
+          <span aria-hidden="true">→</span>
+        </button>
+      </div>
+      {failed && (
+        <>
+          <p className="dashboard-error" role="alert">Не удалось загрузить месяц.</p>
+          <button className="dashboard-button" type="button" onClick={onRetry}>Повторить загрузку месяца</button>
+        </>
+      )}
+      {loaded ? (
+        <>
+          <div className="habit-month-weekdays" aria-hidden="true">
+            {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((label) => <span key={label}>{label}</span>)}
+          </div>
+          <div className="habit-month-grid" role="group"
+            aria-label={`Отметки за месяц: ${habitName}, ${monthLabel(displayMonthStart)} — выполнено ${completedCount} из ${monthDays.length}`}>
+            {Array.from({ length: leadingBlanks }, (_, index) => (
+              <span key={`blank-${index}`} className="habit-month-blank" aria-hidden="true" />
+            ))}
+            {monthDays.map((day) => (
+              <label key={day} className="habit-week-day">
+                <span aria-hidden="true">{Number(day.slice(8))}</span>
+                <input type="checkbox" checked={dates.includes(day)}
+                  aria-label={`${habitName}, ${displayDay(day)}`} aria-disabled={disabled}
+                  onChange={() => void onToggleDay(day)} />
+              </label>
+            ))}
+          </div>
+        </>
+      ) : !failed && <p className="dashboard-note" role="status">Загружаем месяц…</p>}
+    </section>
+  );
+}
+
 type DayProps = {
   date: string;
   revision: number;
@@ -100,8 +171,23 @@ function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   const [savingHabits, setSavingHabits] = useState<ReadonlySet<string>>(new Set());
   const [failedHabits, setFailedHabits] = useState<ReadonlySet<string>>(new Set());
+  const [expandedHabit, setExpandedHabit] = useState<{ id: string; name: string }>();
+  const [viewedMonth, setViewedMonth] = useState(() => monthStart(date));
+  const [loadedMonth, setLoadedMonth] = useState<LoadedMonth>();
+  const [monthFailed, setMonthFailed] = useState(false);
+  const [monthAttempt, setMonthAttempt] = useState(0);
+  const [focusExpandForId, setFocusExpandForId] = useState<string>();
+  const monthTitleRef = useRef<HTMLHeadingElement>(null);
   const isRefreshing = list.kind === 'ready'
     && (list.loaded.loadedDate !== date || list.loaded.loadedRevision !== revision);
+  const expandedId = expandedHabit?.id;
+  const isMonthStale = expandedId !== undefined
+    && (loadedMonth?.habitId !== expandedId || loadedMonth.monthStart !== viewedMonth);
+  const [prevSelectedDate, setPrevSelectedDate] = useState(date);
+  if (prevSelectedDate !== date) {
+    setPrevSelectedDate(date);
+    if (expandedId !== undefined) setViewedMonth(monthStart(date));
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -128,6 +214,51 @@ function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
     return () => controller.abort();
   }, [date, revision, attempt, pendingMarks]);
 
+  useEffect(() => {
+    if (expandedId !== undefined) monthTitleRef.current?.focus();
+  }, [expandedId]);
+
+  useEffect(() => {
+    if (expandedId === undefined && focusExpandForId !== undefined) {
+      document.getElementById(`habit-expand-${focusExpandForId}`)?.focus();
+    }
+  }, [expandedId, focusExpandForId]);
+
+  useEffect(() => {
+    if (expandedId === undefined) return;
+    const habitId = expandedId;
+    const controller = new AbortController();
+    async function loadMonth() {
+      setMonthFailed(false);
+      await Promise.allSettled(pendingMarks.values());
+      if (controller.signal.aborted) return;
+      try {
+        const { completed_dates } = await loadHabitMonth(
+          { habit_id: habitId },
+          { from_date: viewedMonth, to_date: monthEnd(viewedMonth) },
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setLoadedMonth({ habitId, monthStart: viewedMonth, dates: completed_dates });
+        }
+      } catch {
+        if (!controller.signal.aborted) setMonthFailed(true);
+      }
+    }
+    void loadMonth();
+    return () => controller.abort();
+  }, [expandedId, viewedMonth, monthAttempt, pendingMarks]);
+
+  function expandHabit(habit: HabitForDay) {
+    setExpandedHabit({ id: habit.id, name: habit.name });
+    setViewedMonth(monthStart(date));
+  }
+
+  function collapseMonth() {
+    if (expandedHabit) setFocusExpandForId(expandedHabit.id);
+    setExpandedHabit(undefined);
+  }
+
   async function showMore(offset: number) {
     if (more === 'loading' || isRefreshing) return;
     setMore('loading');
@@ -148,41 +279,75 @@ function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
     }
   }
 
-  async function toggle(habit: HabitForDay, toggledDate: string) {
-    if (isRefreshing || savingHabits.has(habit.id)) return;
-    const pendingKey = `${habit.id}:${toggledDate}`;
-    const checked = !habit.completed_dates.includes(toggledDate);
-    const request = setHabitCompletion({ habit_id: habit.id, date: toggledDate }, checked);
+  async function persistMark(habitId: string, toggledDate: string, checked: boolean): Promise<boolean> {
+    if (isRefreshing || [...pendingMarks.keys()].some((key) => key.startsWith(`${habitId}:`))) return false;
+    const pendingKey = `${habitId}:${toggledDate}`;
+    const request = setHabitCompletion({ habit_id: habitId, date: toggledDate }, checked);
     pendingMarks.set(pendingKey, request);
-    setSavingHabits((current) => new Set(current).add(habit.id));
+    setSavingHabits((current) => new Set(current).add(habitId));
     setFailedHabits((current) => {
       const next = new Set(current);
-      next.delete(habit.id);
+      next.delete(habitId);
       return next;
     });
     try {
       await request;
-      setList((current) => current.kind === 'ready' ? {
+      return true;
+    } catch {
+      setFailedHabits((current) => new Set(current).add(habitId));
+      return false;
+    } finally {
+      pendingMarks.delete(pendingKey);
+      setSavingHabits((current) => {
+        const next = new Set(current);
+        next.delete(habitId);
+        return next;
+      });
+    }
+  }
+
+  async function toggle(habit: HabitForDay, toggledDate: string) {
+    const checked = !habit.completed_dates.includes(toggledDate);
+    if (!(await persistMark(habit.id, toggledDate, checked))) return;
+    setList((current) => current.kind === 'ready' ? {
+      ...current,
+      loaded: {
+        ...current.loaded,
+        page: {
+          ...current.loaded.page,
+          items: current.loaded.page.items.map((item) => item.id === habit.id
+            ? withToggledDate(item, toggledDate, checked, current.loaded.page.date) : item),
+        },
+      },
+    } : current);
+  }
+
+  async function toggleMonthDay(day: string) {
+    if (!expandedHabit || !loadedMonth || loadedMonth.habitId !== expandedHabit.id || isMonthStale) return;
+    const checked = !loadedMonth.dates.includes(day);
+    if (!(await persistMark(expandedHabit.id, day, checked))) return;
+    setLoadedMonth((current) => current && current.habitId === expandedHabit.id ? {
+      ...current,
+      dates: checked
+        ? current.dates.includes(day) ? current.dates : [...current.dates, day].sort()
+        : current.dates.filter((dateValue) => dateValue !== day),
+    } : current);
+    setList((current) => {
+      if (current.kind !== 'ready') return current;
+      const pageDate = current.loaded.page.date;
+      if (day < shiftDay(pageDate, -6) || day > pageDate) return current;
+      return {
         ...current,
         loaded: {
           ...current.loaded,
           page: {
             ...current.loaded.page,
-            items: current.loaded.page.items.map((item) => item.id === habit.id
-              ? withToggledDate(item, toggledDate, checked, current.loaded.page.date) : item),
+            items: current.loaded.page.items.map((item) => item.id === expandedHabit.id
+              ? withToggledDate(item, day, checked, pageDate) : item),
           },
         },
-      } : current);
-    } catch {
-      setFailedHabits((current) => new Set(current).add(habit.id));
-    } finally {
-      pendingMarks.delete(pendingKey);
-      setSavingHabits((current) => {
-        const next = new Set(current);
-        next.delete(habit.id);
-        return next;
-      });
-    }
+      };
+    });
   }
 
   if (list.kind === 'loading') return <p className="dashboard-note" role="status">Загружаем привычки…</p>;
@@ -202,6 +367,25 @@ function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
   const { items, next_offset: nextOffset } = page;
   if (items.length === 0) return <p className="dashboard-empty">Пока нет привычек. Добавьте первую с помощью формы выше.</p>;
 
+  if (expandedHabit) {
+    return (
+      <HabitMonthPanel
+        habitName={expandedHabit.name}
+        monthStartDate={viewedMonth}
+        loaded={loadedMonth?.habitId === expandedHabit.id ? loadedMonth : undefined}
+        stale={isMonthStale}
+        failed={monthFailed}
+        disabled={savingHabits.has(expandedHabit.id) || isRefreshing || isMonthStale}
+        titleRef={monthTitleRef}
+        onPreviousMonth={() => setViewedMonth((current) => shiftMonth(current, -1))}
+        onNextMonth={() => setViewedMonth((current) => shiftMonth(current, 1))}
+        onToggleDay={toggleMonthDay}
+        onCollapse={collapseMonth}
+        onRetry={() => setMonthAttempt((value) => value + 1)}
+      />
+    );
+  }
+
   return (
     <>
       {list.refreshFailed && (
@@ -215,7 +399,14 @@ function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
       <ul className="habit-list" aria-label="Отметки привычек" aria-busy={isRefreshing}>
         {items.map((habit) => (
           <li key={habit.id} className="habit-card">
-            <span className="habit-name">{habit.name}</span>
+            <div className="habit-card-header">
+              <span className="habit-name">{habit.name}</span>
+              <button type="button" id={`habit-expand-${habit.id}`} className="dashboard-button habit-month-toggle"
+                aria-label={`Развернуть месяц: ${habit.name}`} aria-expanded={false} aria-controls="habit-month-panel"
+                onClick={() => expandHabit(habit)}>
+                Месяц <span aria-hidden="true">▾</span>
+              </button>
+            </div>
             <HabitWeek habit={habit} date={page.date} disabled={savingHabits.has(habit.id) || isRefreshing} onToggle={toggle} />
             <p className="habit-visually-hidden" role="status">{savingHabits.has(habit.id) ? 'Сохраняем отметку…' : ''}</p>
             {failedHabits.has(habit.id) && <p className="dashboard-error" role="alert">

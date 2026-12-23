@@ -50,6 +50,11 @@ for (const width of [320, 1280]) {
           { ...anotherHabit, completed: false, completed_dates: [] },
         ];
         await route.fulfill({ json: { date, items, next_offset: null } });
+      } else if (call === `GET ${completions}`) {
+        const from = searchParams.get('from_date') ?? '';
+        const to = searchParams.get('to_date') ?? '';
+        const dates = [...completedDates].filter((day) => day >= from && day <= to).sort();
+        await route.fulfill({ json: { completed_dates: dates } });
       } else if (call === `PUT ${completions}/${previous}`) {
         mutations.push(call);
         expect(request.postData()).toBeNull();
@@ -61,6 +66,9 @@ for (const width of [320, 1280]) {
         }
       } else if (call === `PUT /api/habits/${anotherHabit.id}/completions/${previous}`) {
         mutations.push(call);
+        await route.fulfill({ status: 204 });
+      } else if (call === `PUT ${completions}/2026-02-23`) {
+        completedDates.add('2026-02-23');
         await route.fulfill({ status: 204 });
       } else if (call === `DELETE ${completions}/${previous}`) {
         mutations.push(call);
@@ -89,6 +97,7 @@ for (const width of [320, 1280]) {
     const todayCheckbox = dayCheckbox(habit.name, '1 марта 2026 г.');
     const previousCheckbox = dayCheckbox(habit.name, '28 февраля 2026 г.');
     const anotherPreviousCheckbox = dayCheckbox(anotherHabit.name, '28 февраля 2026 г.');
+    const expandButton = habits.getByRole('button', { name: `Развернуть месяц: ${habit.name}` });
     const weekFor = (name: string, count: number) => habits.getByRole('group', {
       name: `Отметки за неделю: ${name} — выполнено ${count} из 7`,
     });
@@ -135,6 +144,7 @@ for (const width of [320, 1280]) {
       calendar.getByRole('button', { name: 'Следующий день' }),
       habits.getByLabel('Название привычки'),
       habits.getByRole('button', { name: 'Добавить привычку' }),
+      expandButton,
       dayCheckbox(habit.name, '22 февраля 2026 г.'),
     ]) {
       await page.keyboard.press('Tab');
@@ -184,6 +194,29 @@ for (const width of [320, 1280]) {
     await expect(weekFor(habit.name, 2)).toBeVisible();
     expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`, `PUT /api/habits/${anotherHabit.id}/completions/${previous}`, `PUT ${completions}/${previous}`]);
     expect(calls.filter((call) => call === 'POST /api/guest-session')).toHaveLength(1);
+
+    await expandButton.click();
+    await expect(habits.getByRole('heading', { name: habit.name })).toBeFocused();
+    await expect(habits.getByText(anotherHabit.name)).toHaveCount(0);
+    await expect(habits.getByText('Март 2026 г.')).toBeVisible();
+    await expect(dayCheckbox(habit.name, '1 марта 2026 г.')).toBeChecked();
+    await expect(dayCheckbox(habit.name, '28 февраля 2026 г.')).toHaveCount(0);
+    await expect(dayCheckbox(habit.name, '1 марта 2026 г.').locator('xpath=ancestor::label'))
+      .toHaveCSS('outline-style', 'none');
+    await expect(dayCheckbox(habit.name, '1 марта 2026 г.').locator('xpath=ancestor::label'))
+      .toHaveCSS('border-top-width', '1px');
+    await habits.getByRole('button', { name: 'Предыдущий месяц' }).click();
+    await expect(habits.getByText('Февраль 2026 г.')).toBeVisible();
+    await expect(dayCheckbox(habit.name, '28 февраля 2026 г.')).toBeChecked();
+    await dayCheckbox(habit.name, '23 февраля 2026 г.').click();
+    await expect(dayCheckbox(habit.name, '23 февраля 2026 г.')).toBeChecked();
+    await habits.getByRole('button', { name: 'Следующий месяц' }).click();
+    await expect(habits.getByText('Март 2026 г.')).toBeVisible();
+    await expect(dayCheckbox(habit.name, '1 марта 2026 г.')).toBeChecked();
+    await habits.getByRole('button', { name: `Свернуть месяц: ${habit.name}` }).click();
+    await expect(expandButton).toBeFocused();
+    await expect(weekFor(habit.name, 3)).toBeVisible();
+    await expect(habits.getByText(anotherHabit.name)).toBeVisible();
 
     await expect(habits.getByRole('button', { name: /История:/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
