@@ -210,7 +210,12 @@ for (const width of [320, 1280]) {
     await expect(dayCheckbox(habit.name, '28 февраля 2026 г.')).toBeChecked();
     await dayCheckbox(habit.name, '23 февраля 2026 г.').click();
     await expect(dayCheckbox(habit.name, '23 февраля 2026 г.')).toBeChecked();
+    await calendar.getByRole('button', { name: 'Сегодня' }).click();
+    await expect(habits.getByText('Март 2026 г.')).toBeVisible();
+    await expect(dayCheckbox(habit.name, '1 марта 2026 г.')).toBeChecked();
     await habits.getByRole('button', { name: 'Следующий месяц' }).click();
+    await expect(habits.getByText('Апрель 2026 г.')).toBeVisible();
+    await habits.getByRole('button', { name: 'Предыдущий месяц' }).click();
     await expect(habits.getByText('Март 2026 г.')).toBeVisible();
     await expect(dayCheckbox(habit.name, '1 марта 2026 г.')).toBeChecked();
     await habits.getByRole('button', { name: `Свернуть месяц: ${habit.name}` }).click();

@@ -14,6 +14,7 @@ type SessionState = 'loading' | 'ready' | 'error';
 
 export function DashboardPage() {
   const [selectedDate, setSelectedDate] = useState(localToday);
+  const [todayPresses, setTodayPresses] = useState(0);
   const [session, setSession] = useState<SessionState>('loading');
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [savedProfile, setSavedProfile] = useState<SavedProfileState>({ kind: 'loading' });
@@ -74,13 +75,16 @@ export function DashboardPage() {
           <div className="calendar-actions">
             <button type="button" className="dashboard-button" aria-label="Предыдущий день" disabled={selectedDate === firstDay}
               onClick={() => setSelectedDate((day) => shiftDay(day, -1))}>←</button>
-            <button type="button" className="dashboard-button" onClick={() => setSelectedDate(localToday())}>Сегодня</button>
+            <button type="button" className="dashboard-button" onClick={() => {
+              setSelectedDate(localToday());
+              setTodayPresses((value) => value + 1);
+            }}>Сегодня</button>
             <button type="button" className="dashboard-button" aria-label="Следующий день" disabled={selectedDate === lastDay}
               onClick={() => setSelectedDate((day) => shiftDay(day, 1))}>→</button>
           </div>
         </section>
 
-        {session === 'ready' && <HabitsTile selectedDate={selectedDate} />}
+        {session === 'ready' && <HabitsTile selectedDate={selectedDate} todayPresses={todayPresses} />}
         <div className="dashboard-games">
           <DiceTile selectedDate={selectedDate} />
           <TarotTile selectedDate={selectedDate} />

@@ -162,10 +162,11 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
 type DayProps = {
   date: string;
   revision: number;
+  todayPresses: number;
   pendingMarks: Map<string, Promise<void>>;
 };
 
-function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
+function HabitsForDay({ date, revision, todayPresses, pendingMarks }: DayProps) {
   const [list, setList] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
@@ -183,9 +184,10 @@ function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
   const expandedId = expandedHabit?.id;
   const isMonthStale = expandedId !== undefined
     && (loadedMonth?.habitId !== expandedId || loadedMonth.monthStart !== viewedMonth);
-  const [prevSelectedDate, setPrevSelectedDate] = useState(date);
-  if (prevSelectedDate !== date) {
-    setPrevSelectedDate(date);
+  const syncKey = `${date}:${todayPresses}`;
+  const [prevSyncKey, setPrevSyncKey] = useState(syncKey);
+  if (prevSyncKey !== syncKey) {
+    setPrevSyncKey(syncKey);
     if (expandedId !== undefined) setViewedMonth(monthStart(date));
   }
 
@@ -426,7 +428,7 @@ function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
   );
 }
 
-export function HabitsTile({ selectedDate }: { selectedDate: string }) {
+export function HabitsTile({ selectedDate, todayPresses }: { selectedDate: string; todayPresses: number }) {
   const [revision, setRevision] = useState(0);
   const [pendingMarks] = useState(() => new Map<string, Promise<void>>());
 
@@ -436,7 +438,7 @@ export function HabitsTile({ selectedDate }: { selectedDate: string }) {
       <p className="dashboard-note">Отметки на <time dateTime={selectedDate}>{displayDay(selectedDate)}</time></p>
       <HabitForm onCreated={() => setRevision((value) => value + 1)} />
       {/* При смене дня прежний список остаётся видимым до загрузки новой страницы. */}
-      <HabitsForDay date={selectedDate} revision={revision} pendingMarks={pendingMarks} />
+      <HabitsForDay date={selectedDate} revision={revision} todayPresses={todayPresses} pendingMarks={pendingMarks} />
     </section>
   );
 }
