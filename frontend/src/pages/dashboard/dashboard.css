@@ -259,8 +259,37 @@ body {
 }
 
 .habit-month-panel-header h3 {
+  flex: 1;
+  min-inline-size: 0;
   margin: 0;
   font-size: 1rem;
+  text-align: center;
+}
+
+.habit-delete-confirm {
+  display: flex;
+  flex: none;
+  gap: 0.5rem;
+}
+
+.habit-delete-button {
+  color: #8f1d1d;
+  border-color: #b26060;
+  background: #fff5f5;
+}
+
+.habit-delete-button:hover:not(:disabled, [aria-disabled='true']) {
+  background: #fdecec;
+}
+
+.habit-delete-confirm-button {
+  color: #fff;
+  border-color: #9c2c2c;
+  background: #b23a3a;
+}
+
+.habit-delete-confirm-button:hover:not(:disabled, [aria-disabled='true']) {
+  background: #9c2c2c;
 }
 
 .habit-month-controls {

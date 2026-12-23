@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import type { HabitForDay, HabitListRead } from '../../shared/api/generated/types.gen';
-import { createHabit, listHabits, loadHabitMonth, setHabitCompletion } from '../../shared/api/habits';
+import { createHabit, deleteHabit, listHabits, loadHabitMonth, setHabitCompletion } from '../../shared/api/habits';
 import { displayDay, monthEnd, monthLabel, monthStart, shiftDay, shiftMonth, weekdayLabel } from '../../shared/lib/calendar-date';
 
 type Feedback = { kind: 'idle' | 'saving' } | { kind: 'error' | 'saved'; message: string };
@@ -68,6 +68,19 @@ function withToggledDate(item: HabitForDay, toggledDate: string, checked: boolea
   };
 }
 
+function HabitTrashIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M3 6h18" />
+      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+    </svg>
+  );
+}
+
 function HabitWeek({ habit, date, disabled, onToggle }: {
   habit: HabitForDay; date: string; disabled: boolean;
   onToggle: (habit: HabitForDay, day: string) => Promise<void>;
@@ -89,19 +102,26 @@ function HabitWeek({ habit, date, disabled, onToggle }: {
     </div>
   );
 }
-function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, disabled, titleRef, onPreviousMonth, onNextMonth, onToggleDay, onCollapse, onRetry }: {
+function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, disabled, confirmingDelete, deletingDelete, failedDelete, deleteDisabled, titleRef, onPreviousMonth, onNextMonth, onToggleDay, onCollapse, onRetry, onDeleteClick, onConfirmDelete, onCancelDelete }: {
   habitName: string;
   monthStartDate: string;
   loaded: LoadedMonth | undefined;
   stale: boolean;
   failed: boolean;
   disabled: boolean;
+  confirmingDelete: boolean;
+  deletingDelete: boolean;
+  failedDelete: boolean;
+  deleteDisabled: boolean;
   titleRef: RefObject<HTMLHeadingElement | null>;
   onPreviousMonth: () => void;
   onNextMonth: () => void;
   onToggleDay: (day: string) => Promise<void>;
   onCollapse: () => void;
   onRetry: () => void;
+  onDeleteClick: () => void;
+  onConfirmDelete: () => void;
+  onCancelDelete: () => void;
 }) {
   const displayMonthStart = loaded?.monthStart ?? monthStartDate;
   const monthDays = Array.from({ length: 31 }, (_, index) => shiftDay(displayMonthStart, index))
@@ -112,6 +132,23 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
   return (
     <section className="habit-month-panel" id="habit-month-panel" aria-labelledby="habit-month-title" aria-busy={stale}>
       <div className="habit-month-panel-header">
+        {confirmingDelete ? (
+          <div className="habit-delete-confirm">
+            <button type="button" className="dashboard-button habit-month-toggle habit-delete-confirm-button"
+              aria-label={`Да, удалить привычку: ${habitName}`} aria-disabled={deletingDelete} onClick={onConfirmDelete}>
+              Да, удалить
+            </button>
+            <button type="button" className="dashboard-button habit-month-toggle"
+              aria-label="Отмена удаления" aria-disabled={deletingDelete} onClick={onCancelDelete}>
+              Отмена
+            </button>
+          </div>
+        ) : (
+          <button type="button" className="dashboard-button habit-month-toggle habit-delete-button"
+            aria-label={`Удалить привычку: ${habitName}`} aria-disabled={deleteDisabled} onClick={onDeleteClick}>
+            <HabitTrashIcon />
+          </button>
+        )}
         <h3 id="habit-month-title" ref={titleRef} tabIndex={-1}>{habitName}</h3>
         <button type="button" className="dashboard-button habit-month-toggle"
           aria-label={`Свернуть месяц: ${habitName}`} aria-expanded={true} aria-controls="habit-month-panel"
@@ -119,6 +156,8 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
           <span aria-hidden="true">▴</span>
         </button>
       </div>
+      {failedDelete && <p className="dashboard-error" role="alert">Не удалось удалить привычку. Попробуйте ещё раз.</p>}
+      <p className="habit-visually-hidden" role="status">{deletingDelete ? 'Удаляем привычку…' : ''}</p>
       <div className="habit-month-controls">
         <button type="button" className="dashboard-button habit-month-toggle" aria-label="Предыдущий месяц" onClick={onPreviousMonth}>
           <span aria-hidden="true">←</span>
@@ -164,9 +203,10 @@ type DayProps = {
   revision: number;
   todayPresses: number;
   pendingMarks: Map<string, Promise<void>>;
+  onHabitDeleted: () => void;
 };
 
-function HabitsForDay({ date, revision, todayPresses, pendingMarks }: DayProps) {
+function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDeleted }: DayProps) {
   const [list, setList] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
@@ -178,6 +218,9 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks }: DayProps) 
   const [monthFailed, setMonthFailed] = useState(false);
   const [monthAttempt, setMonthAttempt] = useState(0);
   const [focusExpandForId, setFocusExpandForId] = useState<string>();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deletingDelete, setDeletingDelete] = useState(false);
+  const [failedDelete, setFailedDelete] = useState(false);
   const monthTitleRef = useRef<HTMLHeadingElement>(null);
   const isRefreshing = list.kind === 'ready'
     && (list.loaded.loadedDate !== date || list.loaded.loadedRevision !== revision);
@@ -254,11 +297,15 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks }: DayProps) 
   function expandHabit(habit: HabitForDay) {
     setExpandedHabit({ id: habit.id, name: habit.name });
     setViewedMonth(monthStart(date));
+    setConfirmingDelete(false);
+    setFailedDelete(false);
   }
 
   function collapseMonth() {
     if (expandedHabit) setFocusExpandForId(expandedHabit.id);
     setExpandedHabit(undefined);
+    setConfirmingDelete(false);
+    setFailedDelete(false);
   }
 
   async function showMore(offset: number) {
@@ -352,6 +399,34 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks }: DayProps) 
     });
   }
 
+  async function deleteExpandedHabit() {
+    if (!expandedHabit || deletingDelete || savingHabits.has(expandedHabit.id)) return;
+    const habitId = expandedHabit.id;
+    setDeletingDelete(true);
+    setFailedDelete(false);
+    try {
+      await deleteHabit({ habit_id: habitId });
+    } catch {
+      setDeletingDelete(false);
+      setFailedDelete(true);
+      return;
+    }
+    setDeletingDelete(false);
+    setList((current) => current.kind === 'ready' ? {
+      ...current,
+      loaded: {
+        ...current.loaded,
+        page: {
+          ...current.loaded.page,
+          items: current.loaded.page.items.filter((item) => item.id !== habitId),
+        },
+      },
+    } : current);
+    setExpandedHabit(undefined);
+    setConfirmingDelete(false);
+    onHabitDeleted();
+  }
+
   if (list.kind === 'loading') return <p className="dashboard-note" role="status">Загружаем привычки…</p>;
   if (list.kind === 'error') {
     return (
@@ -378,12 +453,19 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks }: DayProps) 
         stale={isMonthStale}
         failed={monthFailed}
         disabled={savingHabits.has(expandedHabit.id) || isRefreshing || isMonthStale}
+        confirmingDelete={confirmingDelete}
+        deletingDelete={deletingDelete}
+        failedDelete={failedDelete}
+        deleteDisabled={savingHabits.has(expandedHabit.id)}
         titleRef={monthTitleRef}
         onPreviousMonth={() => setViewedMonth((current) => shiftMonth(current, -1))}
         onNextMonth={() => setViewedMonth((current) => shiftMonth(current, 1))}
         onToggleDay={toggleMonthDay}
         onCollapse={collapseMonth}
         onRetry={() => setMonthAttempt((value) => value + 1)}
+        onDeleteClick={() => setConfirmingDelete(true)}
+        onConfirmDelete={() => void deleteExpandedHabit()}
+        onCancelDelete={() => setConfirmingDelete(false)}
       />
     );
   }
@@ -431,14 +513,19 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks }: DayProps) 
 export function HabitsTile({ selectedDate, todayPresses }: { selectedDate: string; todayPresses: number }) {
   const [revision, setRevision] = useState(0);
   const [pendingMarks] = useState(() => new Map<string, Promise<void>>());
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   return (
     <section className="dashboard-tile" aria-labelledby="habits-title">
-      <h2 id="habits-title">Привычки</h2>
+      <h2 id="habits-title" ref={titleRef} tabIndex={-1}>Привычки</h2>
       <p className="dashboard-note">Отметки на <time dateTime={selectedDate}>{displayDay(selectedDate)}</time></p>
       <HabitForm onCreated={() => setRevision((value) => value + 1)} />
       {/* При смене дня прежний список остаётся видимым до загрузки новой страницы. */}
-      <HabitsForDay date={selectedDate} revision={revision} todayPresses={todayPresses} pendingMarks={pendingMarks} />
+      <HabitsForDay date={selectedDate} revision={revision} todayPresses={todayPresses} pendingMarks={pendingMarks}
+        onHabitDeleted={() => {
+          setRevision((value) => value + 1);
+          titleRef.current?.focus();
+        }} />
     </section>
   );
 }

@@ -639,6 +639,48 @@ export type MarkHabitDayApiHabitsHabitIdCompletionsDatePutResponses = {
 
 export type MarkHabitDayApiHabitsHabitIdCompletionsDatePutResponse = MarkHabitDayApiHabitsHabitIdCompletionsDatePutResponses[keyof MarkHabitDayApiHabitsHabitIdCompletionsDatePutResponses];
 
+export type DeleteHabitApiHabitsHabitIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Habit Id
+         */
+        habit_id: string;
+    };
+    query?: never;
+    url: '/api/habits/{habit_id}';
+};
+
+export type DeleteHabitApiHabitsHabitIdDeleteErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+    /**
+     * Привычка не найдена
+     */
+    404: unknown;
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteHabitApiHabitsHabitIdDeleteError = DeleteHabitApiHabitsHabitIdDeleteErrors[keyof DeleteHabitApiHabitsHabitIdDeleteErrors];
+
+export type DeleteHabitApiHabitsHabitIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteHabitApiHabitsHabitIdDeleteResponse = DeleteHabitApiHabitsHabitIdDeleteResponses[keyof DeleteHabitApiHabitsHabitIdDeleteResponses];
+
 export type HabitHistoryApiHabitsHabitIdCompletionsGetData = {
     body?: never;
     path: {

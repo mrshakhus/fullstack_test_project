@@ -1,5 +1,6 @@
 import type {
   CreateHabitApiHabitsPostData,
+  DeleteHabitApiHabitsHabitIdDeleteData,
   HabitForDay,
   HabitHistoryApiHabitsHabitIdCompletionsGetData,
   HabitHistoryRead,
@@ -89,6 +90,13 @@ export async function setHabitCompletion(
   const response = await apiRequest(`${completionsPath(habit_id)}/${encodeURIComponent(date)}`, {
     method: completed ? 'PUT' : 'DELETE',
   });
+  expectStatus(response, 204);
+}
+
+export async function deleteHabit(
+  { habit_id }: DeleteHabitApiHabitsHabitIdDeleteData['path'],
+): Promise<void> {
+  const response = await apiRequest(`${habitsPath}/${encodeURIComponent(habit_id)}`, { method: 'DELETE' });
   expectStatus(response, 204);
 }
 

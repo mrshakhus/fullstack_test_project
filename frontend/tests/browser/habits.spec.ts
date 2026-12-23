@@ -27,6 +27,7 @@ for (const width of [320, 1280]) {
     const calls: string[] = [];
     const mutations: string[] = [];
     const completedDates = new Set([today]);
+    let deletedHabit = false;
     const datesInSelectedWeek = (day: string) => [...completedDates]
       .filter((completedDay) => completedDay >= shiftDay(day, -6) && completedDay <= day).sort();
 
@@ -46,7 +47,11 @@ for (const width of [320, 1280]) {
         const date = searchParams.get('date');
         expect([today, previous]).toContain(date);
         const items = [
-          { ...habit, completed: completedDates.has(date ?? ''), completed_dates: datesInSelectedWeek(date ?? today) },
+          ...(deletedHabit ? [] : [{
+            ...habit,
+            completed: completedDates.has(date ?? ''),
+            completed_dates: datesInSelectedWeek(date ?? today),
+          }]),
           { ...anotherHabit, completed: false, completed_dates: [] },
         ];
         await route.fulfill({ json: { date, items, next_offset: null } });
@@ -55,6 +60,9 @@ for (const width of [320, 1280]) {
         const to = searchParams.get('to_date') ?? '';
         const dates = [...completedDates].filter((day) => day >= from && day <= to).sort();
         await route.fulfill({ json: { completed_dates: dates } });
+      } else if (call === `DELETE /api/habits/${habit.id}`) {
+        deletedHabit = true;
+        await route.fulfill({ status: 204 });
       } else if (call === `PUT ${completions}/${previous}`) {
         mutations.push(call);
         expect(request.postData()).toBeNull();
@@ -230,6 +238,35 @@ for (const width of [320, 1280]) {
     await expect(expandButton).toBeFocused();
     await expect(weekFor(habit.name, 3)).toBeVisible();
     await expect(habits.getByText(anotherHabit.name)).toBeVisible();
+
+    await expandButton.click();
+    const deleteButton = habits.getByRole('button', { name: `Удалить привычку: ${habit.name}` });
+    const panelHeading = habits.getByRole('heading', { name: habit.name });
+    const collapseButton = habits.getByRole('button', { name: `Свернуть месяц: ${habit.name}` });
+    const deleteBox = await deleteButton.boundingBox();
+    const headingBox = await panelHeading.boundingBox();
+    const collapseBox = await collapseButton.boundingBox();
+    expect(deleteBox).not.toBeNull();
+    expect(headingBox).not.toBeNull();
+    expect(collapseBox).not.toBeNull();
+    if (deleteBox && headingBox && collapseBox) {
+      expect(deleteBox.x).toBeLessThan(headingBox.x);
+      expect(collapseBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+    }
+    await deleteButton.click();
+    const confirmButton = habits.getByRole('button', { name: `Да, удалить привычку: ${habit.name}` });
+    await expect(confirmButton).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(confirmButton).toHaveCSS('background-color', 'rgb(178, 58, 58)');
+    await habits.getByRole('button', { name: 'Отмена удаления' }).click();
+    await expect(deleteButton).toBeVisible();
+    await deleteButton.click();
+    await confirmButton.click();
+    await expect(habits.getByRole('heading', { name: habit.name })).toHaveCount(0);
+    await expect(habits.getByRole('heading', { name: 'Привычки' })).toBeFocused();
+    await expect(dayCheckbox(habit.name, '1 марта 2026 г.')).toHaveCount(0);
+    await expect(habits.getByText(anotherHabit.name)).toBeVisible();
+    await expect(expandButton).toHaveCount(0);
 
     await expect(habits.getByRole('button', { name: /История:/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
