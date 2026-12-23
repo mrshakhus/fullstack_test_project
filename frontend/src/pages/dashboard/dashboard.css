@@ -191,11 +191,18 @@ body {
 }
 
 .habit-form-controls button {
-  flex-grow: 1;
+  flex: none;
+}
+
+@container (max-inline-size: 24rem) {
+  .habit-form-controls button {
+    flex: 1 1 100%;
+  }
 }
 
 .habit-form {
   margin-block: 1rem;
+  container-type: inline-size;
 }
 
 .dashboard-empty {
