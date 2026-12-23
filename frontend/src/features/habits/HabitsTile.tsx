@@ -116,7 +116,7 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
         <button type="button" className="dashboard-button habit-month-toggle"
           aria-label={`Свернуть месяц: ${habitName}`} aria-expanded={true} aria-controls="habit-month-panel"
           onClick={onCollapse}>
-          Свернуть <span aria-hidden="true">▴</span>
+          <span aria-hidden="true">▴</span>
         </button>
       </div>
       <div className="habit-month-controls">
@@ -406,7 +406,7 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks }: DayProps) 
               <button type="button" id={`habit-expand-${habit.id}`} className="dashboard-button habit-month-toggle"
                 aria-label={`Развернуть месяц: ${habit.name}`} aria-expanded={false} aria-controls="habit-month-panel"
                 onClick={() => expandHabit(habit)}>
-                Месяц <span aria-hidden="true">▾</span>
+                <span aria-hidden="true">▾</span>
               </button>
             </div>
             <HabitWeek habit={habit} date={page.date} disabled={savingHabits.has(habit.id) || isRefreshing} onToggle={toggle} />
