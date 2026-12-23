@@ -252,18 +252,40 @@ body {
 }
 
 .habit-month-panel-header {
-  display: flex;
+  display: grid;
   align-items: center;
-  justify-content: space-between;
   gap: 0.5rem;
 }
 
+.habit-month-panel-side {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  grid-area: 1 / 1;
+  justify-self: start;
+}
+
+.habit-month-panel-side-right {
+  justify-self: end;
+}
+
+.habit-month-panel-header-editing {
+  display: flex;
+}
+
+.habit-month-panel-header-editing .habit-month-panel-side {
+  flex: none;
+}
+
 .habit-month-panel-header h3 {
-  flex: 1;
+  grid-area: 1 / 1;
+  justify-self: center;
+  max-inline-size: calc(100% - 10rem);
   min-inline-size: 0;
   margin: 0;
   font-size: 1rem;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .habit-rename-form {

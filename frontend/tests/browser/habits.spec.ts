@@ -246,12 +246,19 @@ for (const width of [320, 1280]) {
     const deleteBox = await deleteButton.boundingBox();
     const headingBox = await panelHeading.boundingBox();
     const collapseBox = await collapseButton.boundingBox();
+    const panelBox = await panelHeading.locator('xpath=ancestor::section[1]').boundingBox();
     expect(deleteBox).not.toBeNull();
     expect(headingBox).not.toBeNull();
     expect(collapseBox).not.toBeNull();
+    expect(panelBox).not.toBeNull();
     if (deleteBox && headingBox && collapseBox) {
       expect(deleteBox.x).toBeLessThan(headingBox.x);
       expect(collapseBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+    }
+    if (headingBox && panelBox) {
+      const headingCenter = headingBox.x + headingBox.width / 2;
+      const panelCenter = panelBox.x + panelBox.width / 2;
+      expect(Math.abs(headingCenter - panelCenter)).toBeLessThanOrEqual(2);
     }
     await deleteButton.click();
     const dialog = habits.getByRole('dialog', { name: 'Удалить привычку?' });
@@ -406,6 +413,11 @@ test('переименование в развёрнутой панели: ва�
   await expect(input).toBeFocused();
   await expect(input).toHaveValue(habit.name);
   const saveButton = habits.getByRole('button', { name: `Сохранить название: ${habit.name}` });
+  const cancelButton = habits.getByRole('button', { name: `Отменить переименование: ${habit.name}` });
+  await page.mouse.move(0, 0);
+  await expect(cancelButton).toHaveCSS('background-color', 'rgb(255, 245, 245)');
+  await expect(cancelButton).toHaveCSS('border-top-color', 'rgb(178, 96, 96)');
+  await expect(input).toHaveCSS('text-align', 'center');
 
   await input.fill('   ');
   await saveButton.click();

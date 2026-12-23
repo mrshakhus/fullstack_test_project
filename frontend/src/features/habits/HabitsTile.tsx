@@ -165,12 +165,14 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
 
   return (
     <section className="habit-month-panel" id="habit-month-panel" aria-labelledby={editingName ? undefined : 'habit-month-title'} aria-busy={stale}>
-      <div className="habit-month-panel-header">
-        <button type="button" className="dashboard-button habit-month-toggle habit-delete-button"
-          aria-label={`Удалить привычку: ${habitName}`} aria-disabled={busy || editingName || savingName}
-          onClick={() => { if (!busy && !editingName && !savingName) onDeleteClick(); }}>
-          <TrashIcon />
-        </button>
+      <div className={`habit-month-panel-header${editingName ? ' habit-month-panel-header-editing' : ''}`}>
+        <div className="habit-month-panel-side">
+          <button type="button" className="dashboard-button habit-month-toggle habit-delete-button"
+            aria-label={`Удалить привычку: ${habitName}`} aria-disabled={busy || editingName || savingName}
+            onClick={() => { if (!busy && !editingName && !savingName) onDeleteClick(); }}>
+            <TrashIcon />
+          </button>
+        </div>
         {editingName ? (
           <form className="habit-rename-form" onSubmit={(event) => void submitRename(event)}
             onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); cancelRenaming(); } }}>
@@ -182,26 +184,28 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
               aria-label={`Сохранить название: ${habitName}`} aria-disabled={savingName}>
               <span aria-hidden="true">✓</span>
             </button>
-            <button type="button" className="dashboard-button habit-month-toggle"
+            <button type="button" className="dashboard-button habit-month-toggle habit-delete-button"
               aria-label={`Отменить переименование: ${habitName}`} aria-disabled={savingName} onClick={cancelRenaming}>
               <span aria-hidden="true">✕</span>
             </button>
           </form>
         ) : (
-          <>
-            <h3 id="habit-month-title" ref={titleRef} tabIndex={-1}>{habitName}</h3>
+          <h3 id="habit-month-title" ref={titleRef} tabIndex={-1}>{habitName}</h3>
+        )}
+        <div className="habit-month-panel-side habit-month-panel-side-right">
+          {!editingName && (
             <button type="button" className="dashboard-button habit-month-toggle"
               aria-label={`Переименовать привычку: ${habitName}`} aria-disabled={busy} onClick={startRenaming}>
               <PencilIcon />
             </button>
-          </>
-        )}
-        <button type="button" className="dashboard-button habit-month-toggle"
-          aria-label={`Свернуть месяц: ${habitName}`} aria-expanded={true} aria-controls="habit-month-panel"
-          aria-disabled={editingName}
-          onClick={() => { if (!editingName) onCollapse(); }}>
-          <span aria-hidden="true">▴</span>
-        </button>
+          )}
+          <button type="button" className="dashboard-button habit-month-toggle"
+            aria-label={`Свернуть месяц: ${habitName}`} aria-expanded={true} aria-controls="habit-month-panel"
+            aria-disabled={editingName}
+            onClick={() => { if (!editingName) onCollapse(); }}>
+            <span aria-hidden="true">▴</span>
+          </button>
+        </div>
       </div>
       {editingName && nameError !== undefined && <p className="dashboard-error" role="alert">{nameError}</p>}
       <div className="habit-month-controls">
