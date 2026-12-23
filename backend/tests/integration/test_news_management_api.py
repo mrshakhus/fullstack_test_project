@@ -1,7 +1,7 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -161,15 +161,20 @@ async def _store_pending_articles(
     sessions: async_sessionmaker[AsyncSession],
     urls: set[str],
     count: int,
+    *,
+    published_at_offsets: list[timedelta] | None = None,
 ) -> list[UUID]:
     article_ids: list[UUID] = []
     for index in range(count):
         url = f"https://www.sciencedaily.com/releases/{uuid4().hex}.htm"
+        published_at = _DEFAULT_PUBLISHED_AT + (
+            published_at_offsets[index] if published_at_offsets is not None else timedelta()
+        )
         article = NewsArticle(
             url=url,
             source=SCIENCEDAILY_SCIENCE_FEED.source,
             title=f"Pending {index}",
-            published_at=_DEFAULT_PUBLISHED_AT,
+            published_at=published_at,
             news_topics=None,
         )
         async with sessions.begin() as session:
@@ -601,19 +606,24 @@ async def test_collect_from_rss_rejects_foreign_origin(
     assert await _article_exists(session_factory, article_id)
 
 
-async def test_assign_topics_labels_only_first_pending_batch(
+async def test_assign_topics_labels_only_newest_pending_batch(
     cloudflare_client: httpx.AsyncClient,
     session_factory: async_sessionmaker[AsyncSession],
     article_urls: set[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """
-    Одна пачка размечает ровно MAX_TITLE_BATCH_SIZE старейших статей;
-    двадцать первая остаётся без тем.
+    Одна пачка размечает ровно MAX_TITLE_BATCH_SIZE самых новых по дате публикации статей.
+
+    Даты публикации специально расходятся с порядком вставки: самая старая по публикации
+    статья вставлена в середине, поэтому выбор по published_at отличается от любого
+    порядка по времени сохранения; без тем остаётся именно она.
     """
     await _start_session(cloudflare_client)
+    offsets = [timedelta(hours=index) for index in range(MAX_TITLE_BATCH_SIZE + 1)]
+    offsets[MAX_TITLE_BATCH_SIZE // 2] = timedelta(hours=-1)
     article_ids = await _store_pending_articles(
-        session_factory, article_urls, MAX_TITLE_BATCH_SIZE + 1
+        session_factory, article_urls, MAX_TITLE_BATCH_SIZE + 1, published_at_offsets=offsets
     )
     requests: list[dict[str, object]] = []
     _patch_cloudflare_client(monkeypatch, requests=requests)
@@ -641,12 +651,13 @@ async def test_assign_topics_labels_only_first_pending_batch(
     assert requests[0]["authorization"] == "Bearer test-token"
     assert requests[0]["items_count"] == MAX_TITLE_BATCH_SIZE
     async with session_factory() as reader:
-        first = await reader.get(NewsArticle, article_ids[0])
-        second = await reader.get(NewsArticle, article_ids[1])
-        last_pending = await reader.get(NewsArticle, article_ids[-1])
-    assert first is not None and first.news_topics == [NewsTopic.ENERGY.value]
-    assert second is not None and second.news_topics == []
-    assert last_pending is not None and last_pending.news_topics is None
+        first_inserted = await reader.get(NewsArticle, article_ids[0])
+        oldest_published = await reader.get(NewsArticle, article_ids[MAX_TITLE_BATCH_SIZE // 2])
+        newest = await reader.get(NewsArticle, article_ids[-1])
+    # Новейшая по публикации статья идёт первой в пачке и получает тему от заглушки.
+    assert newest is not None and newest.news_topics == [NewsTopic.ENERGY.value]
+    assert first_inserted is not None and first_inserted.news_topics == []
+    assert oldest_published is not None and oldest_published.news_topics is None
 
 
 async def test_assign_topics_without_pending_returns_zeros_without_http(

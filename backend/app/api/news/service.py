@@ -447,6 +447,7 @@ class NewsService:
                     account_id=account_id,
                     api_token=api_token,
                     max_batches=1,
+                    newest_first=True,
                 )
         except CloudflareNewsTopicError:
             await self._finish_assign_job(

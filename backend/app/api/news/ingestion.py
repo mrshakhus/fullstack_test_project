@@ -243,17 +243,25 @@ async def collect_news_once(
 
 async def _load_pending_articles(
     sessions: async_sessionmaker[AsyncSession],
+    *,
+    newest_first: bool,
 ) -> list[tuple[UUID, str]]:
-    """Читает одну пачку неразмеченных статей и закрывает сессию до HTTP-запроса."""
+    """Читает одну пачку неразмеченных статей и закрывает сессию до HTTP-запроса.
+
+    При ``newest_first`` пачка отбирается по дате публикации от новых к старым;
+    иначе — по времени сохранения от старых к новым.
+    """
     async with sessions() as session:
-        articles = (
-            await session.scalars(
-                select(NewsArticle)
-                .where(NewsArticle.news_topics.is_(None))
-                .order_by(NewsArticle.created_at, NewsArticle.id)
-                .limit(MAX_TITLE_BATCH_SIZE)
+        statement = select(NewsArticle).where(NewsArticle.news_topics.is_(None))
+        if newest_first:
+            statement = statement.order_by(
+                NewsArticle.published_at.desc(),
+                NewsArticle.created_at.desc(),
+                NewsArticle.id.desc(),
             )
-        ).all()
+        else:
+            statement = statement.order_by(NewsArticle.created_at, NewsArticle.id)
+        articles = (await session.scalars(statement.limit(MAX_TITLE_BATCH_SIZE))).all()
         return [(article.id, article.title) for article in articles]
 
 
@@ -284,6 +292,7 @@ async def assign_pending_news_topics(
     account_id: str,
     api_token: SecretStr,
     max_batches: int | None = None,
+    newest_first: bool = False,
 ) -> NewsTopicAssignmentResult:
     """Размечает ожидающие статьи через Workers AI, не держа транзакцию во время HTTP.
 
@@ -298,6 +307,8 @@ async def assign_pending_news_topics(
         api_token: Токен Workers AI.
         max_batches: Максимальное число обрабатываемых пачек, не меньше одной;
             `None` размечает все ожидающие статьи.
+        newest_first: Отбирать каждую пачку по дате публикации от новых к старым
+            вместо очереди по времени сохранения от старых к новым.
 
     Returns:
         Число обработанных пачек и фактически обновлённых строк.
@@ -313,7 +324,7 @@ async def assign_pending_news_topics(
     batches_processed = 0
     articles_updated = 0
     while max_batches is None or batches_processed < max_batches:
-        articles = await _load_pending_articles(sessions)
+        articles = await _load_pending_articles(sessions, newest_first=newest_first)
         if not articles:
             break
         try:
