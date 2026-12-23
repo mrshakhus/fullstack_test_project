@@ -176,10 +176,10 @@ for (const [width, columns] of [[320, 1], [768, 2], [1280, 2]]) {
     for (const [index, item] of layoutItems.entries()) {
       await expect(links.nth(index)).toHaveAttribute('href', item.url);
     }
-    await expect(cards.nth(0)).toContainText('Science Daily · Наука, Здоровье · 1 марта 2026 г.');
+    await expect(cards.nth(0)).toContainText('Science Daily · Наука, Здоровье · 1 мар 2026');
     await expect(cards.nth(0).getByText('Биология и эволюция', { exact: true })).toBeVisible();
     await expect(cards.nth(0).getByText('Здоровье, медицина и питание', { exact: true })).toBeVisible();
-    await expect(cards.nth(1)).toContainText('NASA · Технологии · 1 марта 2026 г.');
+    await expect(cards.nth(1)).toContainText('NASA · Технологии · 1 мар 2026');
     await expect(cards.nth(1).getByText('Космос и астрономия', { exact: true })).toBeVisible();
     await expect(tile.getByText(/из ваших интересов/)).toHaveCount(0);
     await expect(stories.locator('.news-topics span.is-profile-interest')).toHaveCount(0);

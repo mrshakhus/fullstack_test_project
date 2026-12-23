@@ -4,6 +4,7 @@ export const lastDay = '9999-12-31';
 const formatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' });
 const weekdayFormatter = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' });
 const monthFormatter = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shortMonthNames = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'] as const;
 
 function calendarDate(year: number, month: number, day: number): string {
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -53,6 +54,10 @@ export function shiftMonth(start: string, delta: number): string {
   if (year < 1) return monthStart(firstDay);
   if (year > 9999) return monthStart(lastDay);
   return calendarDate(year, month, 1);
+}
+
+export function shortMonthName(month: number): string {
+  return shortMonthNames[month - 1] ?? '';
 }
 
 export function monthLabel(start: string): string {

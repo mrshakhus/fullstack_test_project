@@ -14,6 +14,7 @@ import {
   resetNewsAdaptation,
   type NewsResult,
 } from '../../shared/api/news';
+import { shortMonthName } from '../../shared/lib/calendar-date';
 import { newsTopicLabels } from '../../shared/lib/news-topics';
 import './news.css';
 
@@ -29,7 +30,17 @@ const reasonLabels: Record<NewsReasonKind, string> = {
   positive_rating: 'По отметкам «Интересно»',
   negative_rating: 'По отметкам «Не интересно»',
 };
-const dateFormatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long' });
+const publishedDateFormatter = new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric',
+  month: 'numeric',
+  year: 'numeric',
+});
+
+function formatPublishedDate(value: string): string {
+  const parts = publishedDateFormatter.formatToParts(new Date(value));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${Number(part('day'))} ${shortMonthName(Number(part('month')))} ${part('year')}`;
+}
 const maxVisibleItems = 20;
 
 type NewsState = { status: 'loading' } | NewsResult;
@@ -549,7 +560,7 @@ export function NewsTile({ savedProfileInterests, reloadKey }: NewsTileProps) {
                       </>
                     )}
                     {' · '}
-                    <time dateTime={item.published_at}>{dateFormatter.format(new Date(item.published_at))}</time>
+                    <time dateTime={item.published_at}>{formatPublishedDate(item.published_at)}</time>
                   </span>
                   {articleScore !== 0 && (
                     <span
