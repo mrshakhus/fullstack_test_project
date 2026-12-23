@@ -68,9 +68,9 @@ function withToggledDate(item: HabitForDay, toggledDate: string, checked: boolea
   };
 }
 
-function HabitTrashIcon() {
+function HabitTrashIcon({ size = 16 }: { size?: number }) {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       <path d="M3 6h18" />
       <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
@@ -102,16 +102,47 @@ function HabitWeek({ habit, date, disabled, onToggle }: {
     </div>
   );
 }
-function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, disabled, confirmingDelete, deletingDelete, failedDelete, deleteDisabled, titleRef, onPreviousMonth, onNextMonth, onToggleDay, onCollapse, onRetry, onDeleteClick, onConfirmDelete, onCancelDelete }: {
+function HabitDeleteDialog({ habitName, deleting, failed, dialogRef, onConfirm, onCancel }: {
+  habitName: string;
+  deleting: boolean;
+  failed: boolean;
+  dialogRef: RefObject<HTMLDialogElement | null>;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <dialog ref={dialogRef} className="habit-delete-dialog"
+      aria-labelledby="habit-delete-title" aria-describedby="habit-delete-text"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}>
+      <div className="habit-delete-dialog-icon" aria-hidden="true">
+        <HabitTrashIcon size={24} />
+      </div>
+      <h3 id="habit-delete-title">Удалить привычку?</h3>
+      <p id="habit-delete-text">«{habitName}» и все её отметки будут удалены безвозвратно.</p>
+      {failed && <p className="dashboard-error" role="alert">Не удалось удалить привычку. Попробуйте ещё раз.</p>}
+      <p className="habit-visually-hidden" role="status">{deleting ? 'Удаляем привычку…' : ''}</p>
+      <div className="habit-delete-dialog-actions">
+        <button type="button" className="dashboard-button" autoFocus aria-disabled={deleting} onClick={onCancel}>
+          Отмена
+        </button>
+        <button type="button" className="dashboard-button habit-delete-confirm-button"
+          aria-label={`Да, удалить привычку: ${habitName}`} aria-disabled={deleting} onClick={onConfirm}>
+          Да, удалить
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, disabled, deleteDisabled, titleRef, onPreviousMonth, onNextMonth, onToggleDay, onCollapse, onRetry, onDeleteClick }: {
   habitName: string;
   monthStartDate: string;
   loaded: LoadedMonth | undefined;
   stale: boolean;
   failed: boolean;
   disabled: boolean;
-  confirmingDelete: boolean;
-  deletingDelete: boolean;
-  failedDelete: boolean;
   deleteDisabled: boolean;
   titleRef: RefObject<HTMLHeadingElement | null>;
   onPreviousMonth: () => void;
@@ -120,8 +151,6 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
   onCollapse: () => void;
   onRetry: () => void;
   onDeleteClick: () => void;
-  onConfirmDelete: () => void;
-  onCancelDelete: () => void;
 }) {
   const displayMonthStart = loaded?.monthStart ?? monthStartDate;
   const monthDays = Array.from({ length: 31 }, (_, index) => shiftDay(displayMonthStart, index))
@@ -132,23 +161,10 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
   return (
     <section className="habit-month-panel" id="habit-month-panel" aria-labelledby="habit-month-title" aria-busy={stale}>
       <div className="habit-month-panel-header">
-        {confirmingDelete ? (
-          <div className="habit-delete-confirm">
-            <button type="button" className="dashboard-button habit-month-toggle habit-delete-confirm-button"
-              aria-label={`Да, удалить привычку: ${habitName}`} aria-disabled={deletingDelete} onClick={onConfirmDelete}>
-              Да, удалить
-            </button>
-            <button type="button" className="dashboard-button habit-month-toggle"
-              aria-label="Отмена удаления" aria-disabled={deletingDelete} onClick={onCancelDelete}>
-              Отмена
-            </button>
-          </div>
-        ) : (
-          <button type="button" className="dashboard-button habit-month-toggle habit-delete-button"
-            aria-label={`Удалить привычку: ${habitName}`} aria-disabled={deleteDisabled} onClick={onDeleteClick}>
-            <HabitTrashIcon />
-          </button>
-        )}
+        <button type="button" className="dashboard-button habit-month-toggle habit-delete-button"
+          aria-label={`Удалить привычку: ${habitName}`} aria-disabled={deleteDisabled} onClick={onDeleteClick}>
+          <HabitTrashIcon />
+        </button>
         <h3 id="habit-month-title" ref={titleRef} tabIndex={-1}>{habitName}</h3>
         <button type="button" className="dashboard-button habit-month-toggle"
           aria-label={`Свернуть месяц: ${habitName}`} aria-expanded={true} aria-controls="habit-month-panel"
@@ -156,8 +172,6 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
           <span aria-hidden="true">▴</span>
         </button>
       </div>
-      {failedDelete && <p className="dashboard-error" role="alert">Не удалось удалить привычку. Попробуйте ещё раз.</p>}
-      <p className="habit-visually-hidden" role="status">{deletingDelete ? 'Удаляем привычку…' : ''}</p>
       <div className="habit-month-controls">
         <button type="button" className="dashboard-button habit-month-toggle" aria-label="Предыдущий месяц" onClick={onPreviousMonth}>
           <span aria-hidden="true">←</span>
@@ -218,7 +232,7 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
   const [monthFailed, setMonthFailed] = useState(false);
   const [monthAttempt, setMonthAttempt] = useState(0);
   const [focusExpandForId, setFocusExpandForId] = useState<string>();
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const [deletingDelete, setDeletingDelete] = useState(false);
   const [failedDelete, setFailedDelete] = useState(false);
   const monthTitleRef = useRef<HTMLHeadingElement>(null);
@@ -297,14 +311,12 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
   function expandHabit(habit: HabitForDay) {
     setExpandedHabit({ id: habit.id, name: habit.name });
     setViewedMonth(monthStart(date));
-    setConfirmingDelete(false);
     setFailedDelete(false);
   }
 
   function collapseMonth() {
     if (expandedHabit) setFocusExpandForId(expandedHabit.id);
     setExpandedHabit(undefined);
-    setConfirmingDelete(false);
     setFailedDelete(false);
   }
 
@@ -399,6 +411,17 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
     });
   }
 
+  function openDeleteDialog() {
+    if (!expandedHabit || savingHabits.has(expandedHabit.id)) return;
+    setFailedDelete(false);
+    deleteDialogRef.current?.showModal();
+  }
+
+  function closeDeleteDialog() {
+    if (deletingDelete) return;
+    deleteDialogRef.current?.close();
+  }
+
   async function deleteExpandedHabit() {
     if (!expandedHabit || deletingDelete || savingHabits.has(expandedHabit.id)) return;
     const habitId = expandedHabit.id;
@@ -412,6 +435,7 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
       return;
     }
     setDeletingDelete(false);
+    deleteDialogRef.current?.close();
     setList((current) => current.kind === 'ready' ? {
       ...current,
       loaded: {
@@ -423,7 +447,6 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
       },
     } : current);
     setExpandedHabit(undefined);
-    setConfirmingDelete(false);
     onHabitDeleted();
   }
 
@@ -446,27 +469,32 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
 
   if (expandedHabit) {
     return (
-      <HabitMonthPanel
-        habitName={expandedHabit.name}
-        monthStartDate={viewedMonth}
-        loaded={loadedMonth?.habitId === expandedHabit.id ? loadedMonth : undefined}
-        stale={isMonthStale}
-        failed={monthFailed}
-        disabled={savingHabits.has(expandedHabit.id) || isRefreshing || isMonthStale}
-        confirmingDelete={confirmingDelete}
-        deletingDelete={deletingDelete}
-        failedDelete={failedDelete}
-        deleteDisabled={savingHabits.has(expandedHabit.id)}
-        titleRef={monthTitleRef}
-        onPreviousMonth={() => setViewedMonth((current) => shiftMonth(current, -1))}
-        onNextMonth={() => setViewedMonth((current) => shiftMonth(current, 1))}
-        onToggleDay={toggleMonthDay}
-        onCollapse={collapseMonth}
-        onRetry={() => setMonthAttempt((value) => value + 1)}
-        onDeleteClick={() => setConfirmingDelete(true)}
-        onConfirmDelete={() => void deleteExpandedHabit()}
-        onCancelDelete={() => setConfirmingDelete(false)}
-      />
+      <>
+        <HabitMonthPanel
+          habitName={expandedHabit.name}
+          monthStartDate={viewedMonth}
+          loaded={loadedMonth?.habitId === expandedHabit.id ? loadedMonth : undefined}
+          stale={isMonthStale}
+          failed={monthFailed}
+          disabled={savingHabits.has(expandedHabit.id) || isRefreshing || isMonthStale}
+          deleteDisabled={savingHabits.has(expandedHabit.id)}
+          titleRef={monthTitleRef}
+          onPreviousMonth={() => setViewedMonth((current) => shiftMonth(current, -1))}
+          onNextMonth={() => setViewedMonth((current) => shiftMonth(current, 1))}
+          onToggleDay={toggleMonthDay}
+          onCollapse={collapseMonth}
+          onRetry={() => setMonthAttempt((value) => value + 1)}
+          onDeleteClick={openDeleteDialog}
+        />
+        <HabitDeleteDialog
+          habitName={expandedHabit.name}
+          deleting={deletingDelete}
+          failed={failedDelete}
+          dialogRef={deleteDialogRef}
+          onConfirm={() => void deleteExpandedHabit()}
+          onCancel={closeDeleteDialog}
+        />
+      </>
     );
   }
 

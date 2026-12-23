@@ -254,12 +254,31 @@ for (const width of [320, 1280]) {
       expect(collapseBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
     }
     await deleteButton.click();
-    const confirmButton = habits.getByRole('button', { name: `Да, удалить привычку: ${habit.name}` });
+    const dialog = habits.getByRole('dialog', { name: 'Удалить привычку?' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('svg')).toBeVisible();
+    await expect(dialog).toHaveCSS('border-top-color', 'rgb(178, 96, 96)');
+    const dialogBox = await dialog.boundingBox();
+    expect(dialogBox).not.toBeNull();
+    if (dialogBox) {
+      expect(dialogBox.x).toBeGreaterThanOrEqual(15);
+      expect(dialogBox.x + dialogBox.width).toBeLessThanOrEqual(width - 15);
+    }
+    const cancelButton = dialog.getByRole('button', { name: 'Отмена' });
+    await expect(cancelButton).toBeFocused();
+    expect(await dialog.evaluate(
+      (element) => getComputedStyle(element, '::backdrop').backdropFilter,
+    )).toContain('blur');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(deleteButton).toBeFocused();
+    await deleteButton.click();
+    const confirmButton = dialog.getByRole('button', { name: `Да, удалить привычку: ${habit.name}` });
     await expect(confirmButton).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(confirmButton).toHaveCSS('background-color', 'rgb(178, 58, 58)');
-    await habits.getByRole('button', { name: 'Отмена удаления' }).click();
-    await expect(deleteButton).toBeVisible();
+    await cancelButton.click();
+    await expect(dialog).toBeHidden();
     await deleteButton.click();
     await confirmButton.click();
     await expect(habits.getByRole('heading', { name: habit.name })).toHaveCount(0);

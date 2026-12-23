@@ -266,12 +266,6 @@ body {
   text-align: center;
 }
 
-.habit-delete-confirm {
-  display: flex;
-  flex: none;
-  gap: 0.5rem;
-}
-
 .habit-delete-button {
   color: #8f1d1d;
   border-color: #b26060;
@@ -290,6 +284,65 @@ body {
 
 .habit-delete-confirm-button:hover:not(:disabled, [aria-disabled='true']) {
   background: #9c2c2c;
+}
+
+.habit-delete-dialog {
+  box-sizing: border-box;
+  inline-size: min(24rem, calc(100vw - 2rem));
+  margin: auto;
+  padding: 1.5rem;
+  border: 1px solid #b26060;
+  border-radius: 0.75rem;
+  background: #fff;
+  color: inherit;
+  text-align: center;
+  box-shadow: 0 1rem 2.5rem rgba(23, 47, 41, 0.25);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+@starting-style {
+  .habit-delete-dialog {
+    opacity: 0;
+    transform: scale(0.97) translateY(4px);
+  }
+}
+
+.habit-delete-dialog-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 3rem;
+  block-size: 3rem;
+  margin: 0 auto 0.75rem;
+  border-radius: 50%;
+  background: #fdecec;
+  color: #b23a3a;
+}
+
+.habit-delete-dialog::backdrop {
+  background: rgba(23, 47, 41, 0.35);
+  backdrop-filter: blur(3px);
+}
+
+.habit-delete-dialog h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.125rem;
+}
+
+.habit-delete-dialog p {
+  margin: 0 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+.habit-delete-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.habit-delete-dialog-actions button {
+  flex: 1 1 7rem;
 }
 
 .habit-month-controls {
