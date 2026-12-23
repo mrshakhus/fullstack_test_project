@@ -1038,6 +1038,18 @@ test('служебная плитка удаляет новости после �
   const deleteHint = adminTile.locator('#news-admin-delete-hint');
   await expect(deleteHint).toContainText('В том числе адаптацию. Интересы из профиля сохраняются');
   await expect(deleteHint.locator('svg')).toHaveCount(1);
+  const adminButtons = [
+    deleteButton,
+    adminTile.getByRole('button', { name: 'Загрузить из дампа готовые' }),
+    adminTile.getByRole('button', { name: 'Собрать из RSS' }),
+    adminTile.getByRole('button', { name: 'Определить темы пачки' }),
+  ];
+  const adminBoxes = await Promise.all(adminButtons.map((button) => button.boundingBox()));
+  for (const box of adminBoxes) expect(box).not.toBeNull();
+  const adminYs = adminBoxes.map((box) => box?.y ?? 0);
+  const adminHeights = adminBoxes.map((box) => box?.height ?? 0);
+  expect(Math.max(...adminYs) - Math.min(...adminYs)).toBeLessThanOrEqual(1);
+  expect(Math.max(...adminHeights) - Math.min(...adminHeights)).toBeLessThanOrEqual(1);
   await deleteButton.click();
   await page.mouse.move(0, 0);
   await expect(adminTile.getByRole('button', { name: 'Да, удалить все новости' }))
