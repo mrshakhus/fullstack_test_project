@@ -51,7 +51,11 @@ function HabitForm({ onCreated }: { onCreated: () => void }) {
   );
 }
 
-type ListState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; page: HabitListRead };
+type LoadedPage = { page: HabitListRead; loadedDate: string; loadedRevision: number };
+type ListState =
+  | { kind: 'loading' }
+  | { kind: 'error' }
+  | { kind: 'ready'; loaded: LoadedPage; refreshFailed: boolean };
 
 function withToggledDate(item: HabitForDay, toggledDate: string, checked: boolean, selectedDate: string): HabitForDay {
   return {
@@ -63,8 +67,8 @@ function withToggledDate(item: HabitForDay, toggledDate: string, checked: boolea
   };
 }
 
-function HabitWeek({ habit, date, saving, onToggle }: {
-  habit: HabitForDay; date: string; saving: boolean;
+function HabitWeek({ habit, date, disabled, onToggle }: {
+  habit: HabitForDay; date: string; disabled: boolean;
   onToggle: (habit: HabitForDay, day: string) => Promise<void>;
 }) {
   const weekDays = Array.from({ length: 7 }, (_, index) => shiftDay(date, index - 6));
@@ -76,7 +80,7 @@ function HabitWeek({ habit, date, saving, onToggle }: {
         <label key={day} className="habit-week-day">
           <span aria-hidden="true">{Number(day.slice(8))}</span>
           <input type="checkbox" checked={habit.completed_dates.includes(day)}
-            aria-label={`${habit.name}, ${displayDay(day)}`} aria-disabled={saving}
+            aria-label={`${habit.name}, ${displayDay(day)}`} aria-disabled={disabled}
             onChange={() => void onToggle(habit, day)} />
           <span aria-hidden="true">{weekdayLabel(day)}</span>
         </label>
@@ -86,15 +90,18 @@ function HabitWeek({ habit, date, saving, onToggle }: {
 }
 type DayProps = {
   date: string;
+  revision: number;
   pendingByDate: Map<string, Promise<void>>;
 };
 
-function HabitsForDay({ date, pendingByDate }: DayProps) {
+function HabitsForDay({ date, revision, pendingByDate }: DayProps) {
   const [list, setList] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
   const [savingHabit, setSavingHabit] = useState<string>();
   const [failedHabit, setFailedHabit] = useState<string>();
+  const isRefreshing = list.kind === 'ready'
+    && (list.loaded.loadedDate !== date || list.loaded.loadedRevision !== revision);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -104,22 +111,37 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
       if (controller.signal.aborted) return;
       try {
         const page = await listHabits({ date }, controller.signal);
-        if (!controller.signal.aborted) setList({ kind: 'ready', page });
+        if (!controller.signal.aborted) {
+          setList({
+            kind: 'ready',
+            loaded: { page, loadedDate: date, loadedRevision: revision },
+            refreshFailed: false,
+          });
+        }
       } catch {
-        if (!controller.signal.aborted) setList({ kind: 'error' });
+        if (!controller.signal.aborted) {
+          setList((current) => current.kind === 'ready' ? { ...current, refreshFailed: true } : { kind: 'error' });
+        }
       }
     }
     void load();
     return () => controller.abort();
-  }, [date, attempt, pendingByDate]);
+  }, [date, revision, attempt, pendingByDate]);
 
   async function showMore(offset: number) {
-    if (more === 'loading') return;
+    if (more === 'loading' || isRefreshing) return;
     setMore('loading');
     try {
       const next = await listHabits({ date, offset });
       setList((current) => current.kind === 'ready'
-        ? { kind: 'ready', page: { ...next, items: [...current.page.items, ...next.items] } } : current);
+        && current.loaded.loadedDate === date && current.loaded.loadedRevision === revision
+        ? {
+          ...current,
+          loaded: {
+            ...current.loaded,
+            page: { ...next, items: [...current.loaded.page.items, ...next.items] },
+          },
+        } : current);
       setMore('idle');
     } catch {
       setMore('error');
@@ -127,7 +149,7 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
   }
 
   async function toggle(habit: HabitForDay, toggledDate: string) {
-    if (pendingByDate.size > 0) return;
+    if (pendingByDate.size > 0 || isRefreshing) return;
     const checked = !habit.completed_dates.includes(toggledDate);
     const request = setHabitCompletion({ habit_id: habit.id, date: toggledDate }, checked);
     pendingByDate.set(toggledDate, request);
@@ -136,9 +158,14 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
     try {
       await request;
       setList((current) => current.kind === 'ready' ? {
-        kind: 'ready', page: {
-          ...current.page,
-          items: current.page.items.map((item) => item.id === habit.id ? withToggledDate(item, toggledDate, checked, date) : item),
+        ...current,
+        loaded: {
+          ...current.loaded,
+          page: {
+            ...current.loaded.page,
+            items: current.loaded.page.items.map((item) => item.id === habit.id
+              ? withToggledDate(item, toggledDate, checked, current.loaded.page.date) : item),
+          },
         },
       } : current);
     } catch {
@@ -162,17 +189,26 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
     );
   }
 
-  const { items, next_offset: nextOffset } = list.page;
+  const { page } = list.loaded;
+  const { items, next_offset: nextOffset } = page;
   if (items.length === 0) return <p className="dashboard-empty">Пока нет привычек. Добавьте первую с помощью формы выше.</p>;
 
   return (
     <>
-      <ul className="habit-list" aria-label="Отметки привычек">
+      {list.refreshFailed && (
+        <>
+          <p className="dashboard-error" role="alert">Не удалось загрузить привычки.</p>
+          <button className="dashboard-button" type="button" onClick={() => setAttempt((value) => value + 1)}>
+            Повторить загрузку привычек
+          </button>
+        </>
+      )}
+      <ul className="habit-list" aria-label="Отметки привычек" aria-busy={isRefreshing}>
         {items.map((habit) => (
           <li key={habit.id} className="habit-card">
             <span className="habit-name">{habit.name}</span>
-            <HabitWeek habit={habit} date={date} saving={savingHabit !== undefined} onToggle={toggle} />
-            {savingHabit === habit.id && <p className="dashboard-note" role="status">Сохраняем отметку…</p>}
+            <HabitWeek habit={habit} date={page.date} disabled={savingHabit !== undefined || isRefreshing} onToggle={toggle} />
+            <p className="habit-visually-hidden" role="status">{savingHabit === habit.id ? 'Сохраняем отметку…' : ''}</p>
             {failedHabit === habit.id && <p className="dashboard-error" role="alert">
               Не удалось изменить отметку. Повторите действие.
             </p>}
@@ -180,7 +216,7 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
         ))}
       </ul>
       {nextOffset !== null && (
-        <button className="dashboard-button" type="button" aria-disabled={more === 'loading'}
+        <button className="dashboard-button" type="button" aria-disabled={more === 'loading' || isRefreshing}
           onClick={() => void showMore(nextOffset)}>
           {more === 'loading' ? 'Загружаем…' : 'Показать ещё'}
         </button>
@@ -199,8 +235,8 @@ export function HabitsTile({ selectedDate }: { selectedDate: string }) {
       <h2 id="habits-title">Привычки</h2>
       <p className="dashboard-note">Отметки на <time dateTime={selectedDate}>{displayDay(selectedDate)}</time></p>
       <HabitForm onCreated={() => setRevision((value) => value + 1)} />
-      {/* Список сбрасывается при смене дня. */}
-      <HabitsForDay key={`${selectedDate}:${revision}`} date={selectedDate} pendingByDate={pendingByDate} />
+      {/* При смене дня прежний список остаётся видимым до загрузки новой страницы. */}
+      <HabitsForDay date={selectedDate} revision={revision} pendingByDate={pendingByDate} />
     </section>
   );
 }

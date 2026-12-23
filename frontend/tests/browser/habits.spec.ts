@@ -109,6 +109,11 @@ for (const width of [320, 1280]) {
       else expect(habitsBox.x).toBeGreaterThan(calendarBox.x + calendarBox.width);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    const diceRegion = page.getByRole('region', { name: 'Кубик' });
+    const diceDocumentY = () => diceRegion.evaluate(
+      (element) => element.getBoundingClientRect().top + window.scrollY,
+    );
+    const diceY = await diceDocumentY();
 
     await profile.getByRole('button', { name: 'Сохранить профиль' }).press('Tab');
     await expect(day).toBeFocused();
@@ -119,6 +124,7 @@ for (const width of [320, 1280]) {
     await expect(previousCheckbox).toBeVisible();
     await expect(previousCheckbox).not.toBeChecked();
     await expect(weekFor(habit.name, 0)).toBeVisible();
+    expect(await diceDocumentY()).toBe(diceY);
 
     for (const control of [
       calendar.getByRole('button', { name: 'Сегодня' }),
@@ -144,10 +150,14 @@ for (const width of [320, 1280]) {
     await expect(habits.getByRole('alert')).toHaveCount(0);
 
     await page.keyboard.press('Space');
-    await expect(habits.getByText('Сохраняем отметку…')).toBeVisible();
+    await expect(habits.getByText('Сохраняем отметку…')).toBeAttached();
     await expect(previousCheckbox).toBeChecked();
+    await expect(previousCheckbox).toHaveAttribute('aria-disabled', 'true');
     await calendar.getByRole('button', { name: 'Сегодня' }).click();
     await expect(day).toHaveValue(today);
+    await expect(previousCheckbox).toBeVisible();
+    await expect(previousCheckbox).toHaveAttribute('aria-disabled', 'true');
+    expect(await diceDocumentY()).toBe(diceY);
     const deleted = page.waitForResponse((response) => response.request().method() === 'DELETE');
     deletion.release();
     const response = await deleted;
