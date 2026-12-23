@@ -50,11 +50,6 @@ for (const width of [320, 1280]) {
           { ...anotherHabit, completed: false, completed_dates: [] },
         ];
         await route.fulfill({ json: { date, items, next_offset: null } });
-      } else if (call === `GET ${completions}` || call === `GET /api/habits/${anotherHabit.id}/completions`) {
-        const to = searchParams.get('to_date') ?? '';
-        expect([today, previous]).toContain(to);
-        const dates = call === `GET ${completions}` && completedDates.has(to) ? [to] : [];
-        await route.fulfill({ json: { completed_dates: dates } });
       } else if (call === `PUT ${completions}/${previous}`) {
         mutations.push(call);
         expect(request.postData()).toBeNull();
@@ -167,36 +162,14 @@ for (const width of [320, 1280]) {
     expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`]);
     expect(calls.filter((call) => call === 'POST /api/guest-session')).toHaveLength(1);
 
-    const firstHistory = habits.getByRole('button', { name: `История: ${habit.name}` });
-    const secondHistory = habits.getByRole('button', { name: `История: ${anotherHabit.name}` });
-    await page.mouse.move(0, 0);
-    await expect(firstHistory).toHaveText('▾');
-    await firstHistory.press('Enter');
-    await expect(firstHistory).toHaveText('▴');
-    await expect(firstHistory).toHaveCSS('background-color', 'rgb(28, 96, 69)');
-    await expect(secondHistory).toHaveText('▾');
-
-    await secondHistory.press('Enter');
-    await expect(secondHistory).toHaveText('▴');
-    await expect(firstHistory).toHaveText('▾');
-    await expect(firstHistory).toHaveCSS('background-color', 'rgb(242, 247, 243)');
-
-    await previousDay.press('Enter');
-    await expect(day).toHaveValue(previous);
-    await expect(secondHistory).toHaveCSS('background-color', 'rgb(28, 96, 69)');
-    await habits.getByRole('button', { name: 'Закрыть историю' }).press('Enter');
-    await expect(secondHistory).toHaveText('▾');
-    await expect(secondHistory).toHaveCSS('background-color', 'rgb(242, 247, 243)');
+    await expect(habits.getByRole('button', { name: /История:/ })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
 
-test('создание требует валидного имени и ручного повтора; страницы списка и история загружаются отдельно', async ({ page }) => {
+test('создание требует валидного имени и ручного повтора; страницы списка загружаются отдельно', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-03-02T00:30:00Z'));
-  const firstHistory = pauseResponse();
   const posted: unknown[] = [];
-  let historyRequests = 0;
-  let todayCompleted = false;
   await page.route('/api/**', async (route) => {
     const request = route.request();
     const { pathname, search, searchParams } = new URL(request.url());
@@ -223,33 +196,9 @@ test('создание требует валидного имени и ручн�
         }));
         result.next_offset = posted.length > 1 ? 50 : null;
       } else if (offset === '50') {
-        result.items = [{
-          ...habit,
-          completed: date === today && todayCompleted,
-          completed_dates: date === today && todayCompleted ? [today] : [],
-        }];
+        result.items = [{ ...habit, completed: false, completed_dates: [] }];
       }
       await route.fulfill({ json: result });
-    } else if (call === `PUT ${completions}/${today}`) {
-      todayCompleted = true;
-      await route.fulfill({ status: 204 });
-    } else if (call === `GET ${completions}`) {
-      const to = searchParams.get('to_date');
-      const from = searchParams.get('from_date');
-      if (to === previous) {
-        expect(from).toBe('2026-02-22');
-        await route.fulfill({ json: { completed_dates: ['2026-02-22'] } });
-      } else {
-        expect(to).toBe(today);
-        expect(from).toBe('2026-02-23');
-        historyRequests += 1;
-        if (historyRequests === 1) {
-          await firstHistory.wait;
-          await route.fulfill({ status: 500 });
-        } else {
-          await route.fulfill({ json: { completed_dates: todayCompleted ? [today] : [] } });
-        }
-      }
     } else {
       await route.abort();
     }
@@ -282,25 +231,5 @@ test('создание требует валидного имени и ручн�
   await expect(habits.getByRole('checkbox', { name: habit.name })).toBeVisible();
   await expect(firstRow).toBeVisible();
   await expect(habits.getByRole('button', { name: 'Показать ещё' })).toHaveCount(0);
-
-  const historyName = `История: ${habit.name}`;
-  await habits.getByRole('button', { name: historyName }).click();
-  const history = habits.getByRole('region', { name: historyName });
-  await expect(history.getByRole('status')).toHaveText('Загружаем историю…');
-  firstHistory.release();
-  await expect(history.getByRole('alert')).toHaveText('Не удалось загрузить историю.');
-  await history.getByRole('button', { name: 'Повторить загрузку истории' }).click();
-  await expect(history.getByText('За этот период отметок нет.')).toBeVisible();
-  await habits.getByRole('checkbox', { name: habit.name }).click();
-  await expect(history.getByRole('listitem')).toHaveText('1 марта 2026 г.');
-
-  const prevButton = page.getByRole('button', { name: 'Предыдущий день' });
-  await prevButton.press('Enter');
-  await expect(page.getByLabel('Выбранная дата')).toHaveValue(previous);
-  await expect(habits.getByRole('checkbox', { name: habit.name })).toHaveCount(0);
-  await expect(history.getByRole('listitem')).toHaveText('22 февраля 2026 г.');
-  await expect(prevButton).toBeFocused();
-  await history.getByRole('button', { name: 'Закрыть историю' }).press('Enter');
-  await expect(history).toHaveCount(0);
-  await expect(habits.getByRole('heading', { name: 'Привычки' })).toBeFocused();
+  await expect(habits.getByRole('button', { name: /История:/ })).toHaveCount(0);
 });

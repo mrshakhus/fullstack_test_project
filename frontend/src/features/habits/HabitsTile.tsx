@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import type { HabitForDay, HabitListRead, HabitRead } from '../../shared/api/generated/types.gen';
+import type { HabitForDay, HabitListRead } from '../../shared/api/generated/types.gen';
 import { createHabit, listHabits, setHabitCompletion } from '../../shared/api/habits';
 import { displayDay, shiftDay, weekdayLabel } from '../../shared/lib/calendar-date';
-import { HabitHistory } from './HabitHistory';
 
 type Feedback = { kind: 'idle' | 'saving' } | { kind: 'error' | 'saved'; message: string };
 
@@ -83,12 +82,9 @@ function HabitWeek({ habit, date }: { habit: HabitForDay; date: string }) {
 type DayProps = {
   date: string;
   pendingByDate: Map<string, Promise<void>>;
-  historyId?: string;
-  onToggleHistory: (habit: HabitRead, opener: HTMLButtonElement) => void;
-  onCompletionSaved: (habitId: string) => void;
 };
 
-function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompletionSaved }: DayProps) {
+function HabitsForDay({ date, pendingByDate }: DayProps) {
   const [list, setList] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
@@ -140,7 +136,6 @@ function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompl
           items: current.page.items.map((item) => item.id === habit.id ? withToggledDate(item, date, completed) : item),
         },
       } : current);
-      onCompletionSaved(habit.id);
     } catch {
       setFailedHabit(habit.id);
     } finally {
@@ -170,19 +165,11 @@ function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompl
       <ul className="habit-list" aria-label="Отметки привычек">
         {items.map((habit) => (
           <li key={habit.id} className="habit-card">
-            <div className="habit-card-header">
-              <label className="habit-check">
-                <input type="checkbox" checked={habit.completed} aria-disabled={savingHabit !== undefined}
-                  onChange={() => void toggle(habit)} />
-                <span>{habit.name}</span>
-              </label>
-              <button type="button" className="dashboard-button habit-history-toggle" aria-label={`История: ${habit.name}`}
-                aria-expanded={historyId === habit.id}
-                aria-controls={historyId === habit.id ? 'habit-history' : undefined}
-                onClick={(event) => onToggleHistory(habit, event.currentTarget)}>
-                <span aria-hidden="true">{historyId === habit.id ? '▴' : '▾'}</span>
-              </button>
-            </div>
+            <label className="habit-check">
+              <input type="checkbox" checked={habit.completed} aria-disabled={savingHabit !== undefined}
+                onChange={() => void toggle(habit)} />
+              <span>{habit.name}</span>
+            </label>
             <HabitWeek habit={habit} date={date} />
             {savingHabit === habit.id && <p className="dashboard-note" role="status">Сохраняем отметку…</p>}
             {failedHabit === habit.id && <p className="dashboard-error" role="alert">
@@ -205,39 +192,14 @@ function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompl
 export function HabitsTile({ selectedDate }: { selectedDate: string }) {
   const [revision, setRevision] = useState(0);
   const [pendingByDate] = useState(() => new Map<string, Promise<void>>());
-  const [history, setHistory] = useState<{ habit: HabitRead; revision: number }>();
-  const titleRef = useRef<HTMLHeadingElement>(null);
-  const historyOpener = useRef<HTMLButtonElement>(null);
-
-  function closeHistory() {
-    setHistory(undefined);
-    const opener = historyOpener.current;
-    if (opener?.isConnected) opener.focus();
-    else titleRef.current?.focus();
-  }
-
-  function toggleHistory(habit: HabitRead, opener: HTMLButtonElement) {
-    if (history?.habit.id === habit.id) {
-      closeHistory();
-      return;
-    }
-    historyOpener.current = opener;
-    setHistory({ habit, revision: 0 });
-  }
 
   return (
     <section className="dashboard-tile" aria-labelledby="habits-title">
-      <h2 id="habits-title" ref={titleRef} tabIndex={-1}>Привычки</h2>
+      <h2 id="habits-title">Привычки</h2>
       <p className="dashboard-note">Отметки на <time dateTime={selectedDate}>{displayDay(selectedDate)}</time></p>
       <HabitForm onCreated={() => setRevision((value) => value + 1)} />
-      {history && (
-        <HabitHistory habit={history.habit} date={selectedDate} revision={history.revision} onClose={closeHistory} />
-      )}
-      {/* Список сбрасывается при смене дня, выбранная для истории привычка — нет. */}
-      <HabitsForDay key={`${selectedDate}:${revision}`} date={selectedDate} pendingByDate={pendingByDate}
-        historyId={history?.habit.id} onToggleHistory={toggleHistory}
-        onCompletionSaved={(habitId) => setHistory((current) => current?.habit.id === habitId
-          ? { ...current, revision: current.revision + 1 } : current)} />
+      {/* Список сбрасывается при смене дня. */}
+      <HabitsForDay key={`${selectedDate}:${revision}`} date={selectedDate} pendingByDate={pendingByDate} />
     </section>
   );
 }

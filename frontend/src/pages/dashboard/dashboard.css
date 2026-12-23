@@ -172,8 +172,7 @@ body {
   margin-block: 1rem;
 }
 
-.dashboard-empty,
-.habit-history {
+.dashboard-empty {
   padding: 0.75rem;
   border-radius: 0.5rem;
   background: #f2f7f3;
@@ -198,15 +197,10 @@ body {
   border-color: #236449;
 }
 
-.habit-card-header,
 .habit-check {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-}
-
-.habit-card-header {
-  justify-content: space-between;
 }
 
 .habit-week {
@@ -258,35 +252,6 @@ body {
   block-size: 1.125rem;
   margin: 0 0.25rem;
   accent-color: #1c6045;
-}
-
-.habit-history-toggle {
-  flex: none;
-  padding-inline: 0.5rem;
-  white-space: nowrap;
-}
-
-.dashboard-button.habit-history-toggle[aria-expanded='true'] {
-  color: #fff;
-  background: #1c6045;
-  border-color: #1c6045;
-}
-
-.habit-history {
-  margin-block-end: 0.75rem;
-}
-
-.habit-history-close {
-  margin-block-start: 0.75rem;
-}
-
-.habit-history h3 {
-  margin: 0 0 0.25rem;
-  font-size: 1rem;
-}
-
-.habit-history ul {
-  margin-block: 0;
 }
 
 .dashboard-success:not(:empty),
