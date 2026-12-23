@@ -91,15 +91,15 @@ function HabitWeek({ habit, date, disabled, onToggle }: {
 type DayProps = {
   date: string;
   revision: number;
-  pendingByDate: Map<string, Promise<void>>;
+  pendingMarks: Map<string, Promise<void>>;
 };
 
-function HabitsForDay({ date, revision, pendingByDate }: DayProps) {
+function HabitsForDay({ date, revision, pendingMarks }: DayProps) {
   const [list, setList] = useState<ListState>({ kind: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [more, setMore] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [savingHabit, setSavingHabit] = useState<string>();
-  const [failedHabit, setFailedHabit] = useState<string>();
+  const [savingHabits, setSavingHabits] = useState<ReadonlySet<string>>(new Set());
+  const [failedHabits, setFailedHabits] = useState<ReadonlySet<string>>(new Set());
   const isRefreshing = list.kind === 'ready'
     && (list.loaded.loadedDate !== date || list.loaded.loadedRevision !== revision);
 
@@ -107,7 +107,7 @@ function HabitsForDay({ date, revision, pendingByDate }: DayProps) {
     const controller = new AbortController();
     async function load() {
       // Если вернулись на другой день до ответа на запись, читаем список только после её завершения.
-      await Promise.allSettled(pendingByDate.values());
+      await Promise.allSettled(pendingMarks.values());
       if (controller.signal.aborted) return;
       try {
         const page = await listHabits({ date }, controller.signal);
@@ -126,7 +126,7 @@ function HabitsForDay({ date, revision, pendingByDate }: DayProps) {
     }
     void load();
     return () => controller.abort();
-  }, [date, revision, attempt, pendingByDate]);
+  }, [date, revision, attempt, pendingMarks]);
 
   async function showMore(offset: number) {
     if (more === 'loading' || isRefreshing) return;
@@ -149,12 +149,17 @@ function HabitsForDay({ date, revision, pendingByDate }: DayProps) {
   }
 
   async function toggle(habit: HabitForDay, toggledDate: string) {
-    if (pendingByDate.size > 0 || isRefreshing) return;
+    if (isRefreshing || savingHabits.has(habit.id)) return;
+    const pendingKey = `${habit.id}:${toggledDate}`;
     const checked = !habit.completed_dates.includes(toggledDate);
     const request = setHabitCompletion({ habit_id: habit.id, date: toggledDate }, checked);
-    pendingByDate.set(toggledDate, request);
-    setSavingHabit(habit.id);
-    setFailedHabit(undefined);
+    pendingMarks.set(pendingKey, request);
+    setSavingHabits((current) => new Set(current).add(habit.id));
+    setFailedHabits((current) => {
+      const next = new Set(current);
+      next.delete(habit.id);
+      return next;
+    });
     try {
       await request;
       setList((current) => current.kind === 'ready' ? {
@@ -169,10 +174,14 @@ function HabitsForDay({ date, revision, pendingByDate }: DayProps) {
         },
       } : current);
     } catch {
-      setFailedHabit(habit.id);
+      setFailedHabits((current) => new Set(current).add(habit.id));
     } finally {
-      pendingByDate.delete(toggledDate);
-      setSavingHabit(undefined);
+      pendingMarks.delete(pendingKey);
+      setSavingHabits((current) => {
+        const next = new Set(current);
+        next.delete(habit.id);
+        return next;
+      });
     }
   }
 
@@ -207,9 +216,9 @@ function HabitsForDay({ date, revision, pendingByDate }: DayProps) {
         {items.map((habit) => (
           <li key={habit.id} className="habit-card">
             <span className="habit-name">{habit.name}</span>
-            <HabitWeek habit={habit} date={page.date} disabled={savingHabit !== undefined || isRefreshing} onToggle={toggle} />
-            <p className="habit-visually-hidden" role="status">{savingHabit === habit.id ? 'Сохраняем отметку…' : ''}</p>
-            {failedHabit === habit.id && <p className="dashboard-error" role="alert">
+            <HabitWeek habit={habit} date={page.date} disabled={savingHabits.has(habit.id) || isRefreshing} onToggle={toggle} />
+            <p className="habit-visually-hidden" role="status">{savingHabits.has(habit.id) ? 'Сохраняем отметку…' : ''}</p>
+            {failedHabits.has(habit.id) && <p className="dashboard-error" role="alert">
               Не удалось изменить отметку. Повторите действие.
             </p>}
           </li>
@@ -228,7 +237,7 @@ function HabitsForDay({ date, revision, pendingByDate }: DayProps) {
 
 export function HabitsTile({ selectedDate }: { selectedDate: string }) {
   const [revision, setRevision] = useState(0);
-  const [pendingByDate] = useState(() => new Map<string, Promise<void>>());
+  const [pendingMarks] = useState(() => new Map<string, Promise<void>>());
 
   return (
     <section className="dashboard-tile" aria-labelledby="habits-title">
@@ -236,7 +245,7 @@ export function HabitsTile({ selectedDate }: { selectedDate: string }) {
       <p className="dashboard-note">Отметки на <time dateTime={selectedDate}>{displayDay(selectedDate)}</time></p>
       <HabitForm onCreated={() => setRevision((value) => value + 1)} />
       {/* При смене дня прежний список остаётся видимым до загрузки новой страницы. */}
-      <HabitsForDay date={selectedDate} revision={revision} pendingByDate={pendingByDate} />
+      <HabitsForDay date={selectedDate} revision={revision} pendingMarks={pendingMarks} />
     </section>
   );
 }

@@ -59,6 +59,9 @@ for (const width of [320, 1280]) {
           completedDates.add(previous);
           await route.fulfill({ status: 204 });
         }
+      } else if (call === `PUT /api/habits/${anotherHabit.id}/completions/${previous}`) {
+        mutations.push(call);
+        await route.fulfill({ status: 204 });
       } else if (call === `DELETE ${completions}/${previous}`) {
         mutations.push(call);
         expect(request.postData()).toBeNull();
@@ -85,6 +88,7 @@ for (const width of [320, 1280]) {
     });
     const todayCheckbox = dayCheckbox(habit.name, '1 марта 2026 г.');
     const previousCheckbox = dayCheckbox(habit.name, '28 февраля 2026 г.');
+    const anotherPreviousCheckbox = dayCheckbox(anotherHabit.name, '28 февраля 2026 г.');
     const weekFor = (name: string, count: number) => habits.getByRole('group', {
       name: `Отметки за неделю: ${name} — выполнено ${count} из 7`,
     });
@@ -153,6 +157,10 @@ for (const width of [320, 1280]) {
     await expect(habits.getByText('Сохраняем отметку…')).toBeAttached();
     await expect(previousCheckbox).toBeChecked();
     await expect(previousCheckbox).toHaveAttribute('aria-disabled', 'true');
+    await expect(previousCheckbox.locator('xpath=ancestor::label')).toHaveCSS('opacity', '1');
+    await expect(anotherPreviousCheckbox).toHaveAttribute('aria-disabled', 'false');
+    await anotherPreviousCheckbox.click();
+    await expect(anotherPreviousCheckbox).toBeChecked();
     await calendar.getByRole('button', { name: 'Сегодня' }).click();
     await expect(day).toHaveValue(today);
     await expect(previousCheckbox).toBeVisible();
@@ -174,7 +182,7 @@ for (const width of [320, 1280]) {
     await previousCheckbox.click();
     await expect(previousCheckbox).toBeChecked();
     await expect(weekFor(habit.name, 2)).toBeVisible();
-    expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`, `PUT ${completions}/${previous}`]);
+    expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`, `PUT /api/habits/${anotherHabit.id}/completions/${previous}`, `PUT ${completions}/${previous}`]);
     expect(calls.filter((call) => call === 'POST /api/guest-session')).toHaveLength(1);
 
     await expect(habits.getByRole('button', { name: /История:/ })).toHaveCount(0);

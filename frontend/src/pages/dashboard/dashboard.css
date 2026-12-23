@@ -146,8 +146,7 @@ body {
   background: #154b35;
 }
 
-.dashboard-button:is(:disabled, [aria-disabled='true']),
-.habit-week-day:has(input[aria-disabled='true']) {
+.dashboard-button:is(:disabled, [aria-disabled='true']) {
   opacity: 0.65;
   cursor: wait;
 }
