@@ -47,6 +47,10 @@ export type HabitForDay = {
      * Completed
      */
     completed: boolean;
+    /**
+     * Completed Dates
+     */
+    completed_dates: Array<string>;
 };
 
 /**

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { HabitListRead, HabitRead } from '../../src/shared/api/generated/types.gen';
+import { shiftDay } from '../../src/shared/lib/calendar-date';
 import { emptyNews, newsPath } from './news-fixtures';
 
 const habit: HabitRead = { id: '98b102b8-b06a-45b5-9765-d4017fb48b0e', name: 'Читать десять минут' };
@@ -26,6 +27,8 @@ for (const width of [320, 1280]) {
     const calls: string[] = [];
     const mutations: string[] = [];
     const completedDates = new Set([today]);
+    const datesInSelectedWeek = (day: string) => [...completedDates]
+      .filter((completedDay) => completedDay >= shiftDay(day, -6) && completedDay <= day).sort();
 
     await page.route('/api/**', async (route) => {
       const request = route.request();
@@ -42,7 +45,10 @@ for (const width of [320, 1280]) {
       } else if (call === 'GET /api/habits') {
         const date = searchParams.get('date');
         expect([today, previous]).toContain(date);
-        const items = [{ ...habit, completed: completedDates.has(date ?? '') }, { ...anotherHabit, completed: false }];
+        const items = [
+          { ...habit, completed: completedDates.has(date ?? ''), completed_dates: datesInSelectedWeek(date ?? today) },
+          { ...anotherHabit, completed: false, completed_dates: [] },
+        ];
         await route.fulfill({ json: { date, items, next_offset: null } });
       } else if (call === `GET ${completions}` || call === `GET /api/habits/${anotherHabit.id}/completions`) {
         const to = searchParams.get('to_date') ?? '';
@@ -80,8 +86,18 @@ for (const width of [320, 1280]) {
     const habits = page.getByRole('region', { name: 'Привычки' });
     const profile = page.getByRole('region', { name: 'Гостевой профиль' });
     const checkbox = habits.getByRole('checkbox', { name: habit.name });
+    const weekFor = (name: string, count: number) => habits.getByRole('img', {
+      name: `Отметки за неделю: ${name} — выполнено ${count} из 7`,
+    });
     await expect(profile.getByLabel('Дата рождения')).toHaveValue('');
     await expect(checkbox).toBeChecked();
+    await expect(weekFor(habit.name, 1)).toBeVisible();
+    await expect(weekFor(habit.name, 1).locator('[data-completed="true"]')).toHaveCount(1);
+    await expect(weekFor(habit.name, 1).locator('[data-selected="true"][data-completed="true"]')).toHaveCount(1);
+    await expect(weekFor(habit.name, 1).locator('[data-selected="true"]')).toHaveCSS('outline-style', 'solid');
+    await expect(weekFor(habit.name, 1).locator('[data-selected="true"]')).toHaveCSS('outline-color', 'rgb(9, 92, 161)');
+    await expect(weekFor(anotherHabit.name, 0)).toBeVisible();
+    await expect(weekFor(anotherHabit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
     const profileBox = await profile.boundingBox();
     const calendarBox = await calendar.boundingBox();
     const habitsBox = await habits.boundingBox();
@@ -104,6 +120,8 @@ for (const width of [320, 1280]) {
     await expect(day).toHaveValue(previous);
     await expect(checkbox).toBeVisible();
     await expect(checkbox).not.toBeChecked();
+    await expect(weekFor(habit.name, 0)).toBeVisible();
+    await expect(weekFor(habit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
 
     for (const control of [
       calendar.getByRole('button', { name: 'Сегодня' }),
@@ -120,9 +138,11 @@ for (const width of [320, 1280]) {
     await page.keyboard.press('Space');
     await expect(habits.getByRole('alert')).toHaveText('Не удалось изменить отметку. Повторите действие.');
     await expect(checkbox).not.toBeChecked();
+    await expect(weekFor(habit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
     await expect(checkbox).toBeFocused();
     await page.keyboard.press('Space');
     await expect(checkbox).toBeChecked();
+    await expect(weekFor(habit.name, 1).locator('[data-selected="true"][data-completed="true"]')).toHaveCount(1);
     await expect(habits.getByRole('alert')).toHaveCount(0);
 
     await page.keyboard.press('Space');
@@ -140,30 +160,32 @@ for (const width of [320, 1280]) {
     await previousDay.click();
     await expect(checkbox).toBeVisible();
     await expect(checkbox).not.toBeChecked();
+    await expect(weekFor(habit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
     await calendar.getByRole('button', { name: 'Сегодня' }).click();
     await expect(checkbox).toBeChecked();
+    await expect(weekFor(habit.name, 1).locator('[data-completed="true"]')).toHaveCount(1);
     expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`]);
     expect(calls.filter((call) => call === 'POST /api/guest-session')).toHaveLength(1);
 
     const firstHistory = habits.getByRole('button', { name: `История: ${habit.name}` });
     const secondHistory = habits.getByRole('button', { name: `История: ${anotherHabit.name}` });
     await page.mouse.move(0, 0);
-    await expect(firstHistory).toHaveText('История ▾');
+    await expect(firstHistory).toHaveText('▾');
     await firstHistory.press('Enter');
-    await expect(firstHistory).toHaveText('История ▴');
+    await expect(firstHistory).toHaveText('▴');
     await expect(firstHistory).toHaveCSS('background-color', 'rgb(28, 96, 69)');
-    await expect(secondHistory).toHaveText('История ▾');
+    await expect(secondHistory).toHaveText('▾');
 
     await secondHistory.press('Enter');
-    await expect(secondHistory).toHaveText('История ▴');
-    await expect(firstHistory).toHaveText('История ▾');
+    await expect(secondHistory).toHaveText('▴');
+    await expect(firstHistory).toHaveText('▾');
     await expect(firstHistory).toHaveCSS('background-color', 'rgb(242, 247, 243)');
 
     await previousDay.press('Enter');
     await expect(day).toHaveValue(previous);
     await expect(secondHistory).toHaveCSS('background-color', 'rgb(28, 96, 69)');
     await habits.getByRole('button', { name: 'Закрыть историю' }).press('Enter');
-    await expect(secondHistory).toHaveText('История ▾');
+    await expect(secondHistory).toHaveText('▾');
     await expect(secondHistory).toHaveCSS('background-color', 'rgb(242, 247, 243)');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
@@ -197,11 +219,15 @@ test('создание требует валидного имени и ручн�
       const result: HabitListRead = { date, items: [], next_offset: null };
       if (offset === null) {
         result.items = Array.from({ length: 50 }, (_, index) => ({
-          id: String(index), name: `Привычка ${index + 1}`, completed: false,
+          id: String(index), name: `Привычка ${index + 1}`, completed: false, completed_dates: [],
         }));
         result.next_offset = posted.length > 1 ? 50 : null;
       } else if (offset === '50') {
-        result.items = [{ ...habit, completed: date === today && todayCompleted }];
+        result.items = [{
+          ...habit,
+          completed: date === today && todayCompleted,
+          completed_dates: date === today && todayCompleted ? [today] : [],
+        }];
       }
       await route.fulfill({ json: result });
     } else if (call === `PUT ${completions}/${today}`) {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { HabitForDay, HabitListRead, HabitRead } from '../../shared/api/generated/types.gen';
 import { createHabit, listHabits, setHabitCompletion } from '../../shared/api/habits';
-import { displayDay } from '../../shared/lib/calendar-date';
+import { displayDay, shiftDay, weekdayLabel } from '../../shared/lib/calendar-date';
 import { HabitHistory } from './HabitHistory';
 
 type Feedback = { kind: 'idle' | 'saving' } | { kind: 'error' | 'saved'; message: string };
@@ -53,6 +53,33 @@ function HabitForm({ onCreated }: { onCreated: () => void }) {
 }
 
 type ListState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; page: HabitListRead };
+
+function withToggledDate(item: HabitForDay, selectedDate: string, completed: boolean): HabitForDay {
+  return {
+    ...item,
+    completed,
+    completed_dates: completed
+      ? item.completed_dates.includes(selectedDate) ? item.completed_dates : [...item.completed_dates, selectedDate]
+      : item.completed_dates.filter((day) => day !== selectedDate),
+  };
+}
+
+function HabitWeek({ habit, date }: { habit: HabitForDay; date: string }) {
+  const weekDays = Array.from({ length: 7 }, (_, index) => shiftDay(date, index - 6));
+  const completedCount = weekDays.filter((day) => habit.completed_dates.includes(day)).length;
+  return (
+    <div className="habit-week" role="img"
+      aria-label={`Отметки за неделю: ${habit.name} — выполнено ${completedCount} из 7`}>
+      {weekDays.map((day) => (
+        <span key={day} className="habit-week-day" data-selected={day === date}
+          data-completed={habit.completed_dates.includes(day)}>
+          <span className="habit-week-dot" aria-hidden="true" />
+          <span aria-hidden="true">{weekdayLabel(day)}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
 type DayProps = {
   date: string;
   pendingByDate: Map<string, Promise<void>>;
@@ -110,7 +137,7 @@ function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompl
       setList((current) => current.kind === 'ready' ? {
         kind: 'ready', page: {
           ...current.page,
-          items: current.page.items.map((item) => item.id === habit.id ? { ...item, completed } : item),
+          items: current.page.items.map((item) => item.id === habit.id ? withToggledDate(item, date, completed) : item),
         },
       } : current);
       onCompletionSaved(habit.id);
@@ -142,8 +169,8 @@ function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompl
     <>
       <ul className="habit-list" aria-label="Отметки привычек">
         {items.map((habit) => (
-          <li key={habit.id}>
-            <div className="habit-row">
+          <li key={habit.id} className="habit-card">
+            <div className="habit-card-header">
               <label className="habit-check">
                 <input type="checkbox" checked={habit.completed} aria-disabled={savingHabit !== undefined}
                   onChange={() => void toggle(habit)} />
@@ -153,9 +180,10 @@ function HabitsForDay({ date, pendingByDate, historyId, onToggleHistory, onCompl
                 aria-expanded={historyId === habit.id}
                 aria-controls={historyId === habit.id ? 'habit-history' : undefined}
                 onClick={(event) => onToggleHistory(habit, event.currentTarget)}>
-                История <span aria-hidden="true">{historyId === habit.id ? '▴' : '▾'}</span>
+                <span aria-hidden="true">{historyId === habit.id ? '▴' : '▾'}</span>
               </button>
             </div>
+            <HabitWeek habit={habit} date={date} />
             {savingHabit === habit.id && <p className="dashboard-note" role="status">Сохраняем отметку…</p>}
             {failedHabit === habit.id && <p className="dashboard-error" role="alert">
               Не удалось изменить отметку. Повторите действие.

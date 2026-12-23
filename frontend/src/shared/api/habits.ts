@@ -8,6 +8,7 @@ import type {
   ListHabitsApiHabitsGetData,
   MarkHabitDayApiHabitsHabitIdCompletionsDatePutData,
 } from './generated/types.gen';
+import { shiftDay } from '../lib/calendar-date';
 import { apiRequest } from './request';
 
 const habitsPath: ListHabitsApiHabitsGetData['url'] = '/api/habits';
@@ -21,8 +22,14 @@ function isHabit(value: unknown): value is HabitRead {
     && 'name' in value && typeof value.name === 'string';
 }
 
+function hasIsoDays(value: unknown): boolean {
+  return Array.isArray(value)
+    && value.every((day: unknown) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day));
+}
+
 function isHabitForDay(value: unknown): value is HabitForDay {
-  return isHabit(value) && 'completed' in value && typeof value.completed === 'boolean';
+  return isHabit(value) && 'completed' in value && typeof value.completed === 'boolean'
+    && 'completed_dates' in value && hasIsoDays(value.completed_dates);
 }
 
 function isHabitList(value: unknown): value is HabitListRead {
@@ -35,8 +42,7 @@ function isHabitList(value: unknown): value is HabitListRead {
 
 function isHistory(value: unknown): value is HabitHistoryRead {
   return typeof value === 'object' && value !== null
-    && 'completed_dates' in value && Array.isArray(value.completed_dates)
-    && value.completed_dates.every((day: unknown) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day));
+    && 'completed_dates' in value && hasIsoDays(value.completed_dates);
 }
 
 function expectStatus(response: Response, status: number) {
@@ -55,7 +61,9 @@ export async function listHabits(
   const response = await apiRequest(`${habitsPath}?${params}`, { signal });
   expectStatus(response, 200);
   const body: unknown = await response.json();
-  if (!isHabitList(body) || body.date !== date) {
+  const weekStart = shiftDay(date, -6);
+  if (!isHabitList(body) || body.date !== date
+    || body.items.some((item) => item.completed_dates.some((day) => day < weekStart || day > date))) {
     throw new Error('Unexpected habits list response');
   }
   return body;

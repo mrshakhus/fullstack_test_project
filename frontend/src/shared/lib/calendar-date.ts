@@ -2,6 +2,7 @@ export const firstDay = '0001-01-01';
 export const lastDay = '9999-12-31';
 
 const formatter = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: 'UTC' });
+const weekdayFormatter = new Intl.DateTimeFormat('ru-RU', { weekday: 'short', timeZone: 'UTC' });
 
 function calendarDate(year: number, month: number, day: number): string {
   return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -24,4 +25,9 @@ export function shiftDay(day: string, delta: number): string {
 
 export function displayDay(day: string): string {
   return formatter.format(new Date(`${day}T00:00:00Z`));
+}
+
+export function weekdayLabel(day: string): string {
+  const weekday = weekdayFormatter.format(new Date(`${day}T00:00:00Z`));
+  return weekday.charAt(0).toUpperCase() + weekday.slice(1);
 }

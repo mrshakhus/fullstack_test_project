@@ -67,6 +67,10 @@ body {
   .dashboard-games {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .habit-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .dashboard-tile {
@@ -183,20 +187,62 @@ body {
   list-style: none;
 }
 
-.habit-list > li {
-  padding-block-start: 0.5rem;
-  border-block-start: 1px solid #c8d9cf;
+.habit-card {
+  padding: 0.75rem;
+  border: 1px solid #c8d9cf;
+  border-radius: 0.5rem;
 }
 
-.habit-row,
+.habit-card:has(.habit-check input:checked) {
+  background: #e3f3e8;
+  border-color: #236449;
+}
+
+.habit-card-header,
 .habit-check {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
-.habit-row {
+.habit-card-header {
   justify-content: space-between;
+}
+
+.habit-week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin-block-start: 0.5rem;
+}
+
+.habit-week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding-block: 0.25rem;
+  border-radius: 0.375rem;
+  color: #4a6257;
+  font-size: 0.8125rem;
+  line-height: 1.2;
+}
+
+.habit-week-day[data-selected='true'] {
+  outline: 2px solid #095ca1;
+}
+
+.habit-week-dot {
+  box-sizing: border-box;
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  border: 1px solid #6f8a7b;
+  border-radius: 50%;
+}
+
+.habit-week-day[data-completed='true'] .habit-week-dot {
+  background: #1c6045;
+  border-color: #1c6045;
 }
 
 .habit-check {
@@ -215,6 +261,8 @@ body {
 }
 
 .habit-history-toggle {
+  flex: none;
+  padding-inline: 0.5rem;
   white-space: nowrap;
 }
 
