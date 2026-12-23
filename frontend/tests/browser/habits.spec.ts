@@ -92,6 +92,8 @@ for (const width of [320, 1280]) {
     await expect(todayCheckbox).toBeChecked();
     await expect(previousCheckbox).not.toBeChecked();
     await expect(weekFor(habit.name, 1)).toBeVisible();
+    await expect(weekFor(habit.name, 1).getByText('23', { exact: true })).toBeVisible();
+    await expect(weekFor(habit.name, 1).getByText('1', { exact: true })).toBeVisible();
     await expect(weekFor(anotherHabit.name, 0)).toBeVisible();
     await expect(dayCheckbox(anotherHabit.name, '1 марта 2026 г.')).not.toBeChecked();
     const profileBox = await profile.boundingBox();

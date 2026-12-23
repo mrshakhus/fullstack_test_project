@@ -74,6 +74,7 @@ function HabitWeek({ habit, date, saving, onToggle }: {
       aria-label={`Отметки за неделю: ${habit.name} — выполнено ${completedCount} из 7`}>
       {weekDays.map((day) => (
         <label key={day} className="habit-week-day">
+          <span aria-hidden="true">{Number(day.slice(8))}</span>
           <input type="checkbox" checked={habit.completed_dates.includes(day)}
             aria-label={`${habit.name}, ${displayDay(day)}`} aria-disabled={saving}
             onChange={() => void onToggle(habit, day)} />
