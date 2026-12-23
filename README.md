@@ -14,8 +14,28 @@
    `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB` для новой БД проекта. Оставьте
    `POSTGRES_HOST=postgres_db`.
 2. Задайте `GUEST_SESSION_SECRET`: сгенерируйте в менеджере паролей отдельный случайный ключ из
-   32 или более символов. Не добавляйте ключ и пароль в Git. Оставьте `GUEST_SESSION_SECURE=false`
+   32 или более символов. Не добавляйте ключ и пароль в Git. Смена секрета позже сделает
+   недействительными существующие гостевые сессии. Оставьте `GUEST_SESSION_SECURE=false`
    только для этого локального запуска по HTTP.
+
+   <details>
+   <summary>Сгенерировать ключ</summary>
+
+   Bash / WSL / macOS:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+   PowerShell:
+
+   ```powershell
+   $bytes = New-Object byte[] 32
+   [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+   ($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
+   ```
+
+   </details>
 3. Из каталога `backend/` выполните:
 
    ```bash
