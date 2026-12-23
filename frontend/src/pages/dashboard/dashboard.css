@@ -192,11 +192,6 @@ body {
   border-radius: 0.5rem;
 }
 
-.habit-card.is-completed {
-  background: #e3f3e8;
-  border-color: #236449;
-}
-
 .habit-name {
   font-weight: 650;
 }

@@ -169,7 +169,7 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
     <>
       <ul className="habit-list" aria-label="Отметки привычек">
         {items.map((habit) => (
-          <li key={habit.id} className={`habit-card${habit.completed ? ' is-completed' : ''}`}>
+          <li key={habit.id} className="habit-card">
             <span className="habit-name">{habit.name}</span>
             <HabitWeek habit={habit} date={date} saving={savingHabit !== undefined} onToggle={toggle} />
             {savingHabit === habit.id && <p className="dashboard-note" role="status">Сохраняем отметку…</p>}
