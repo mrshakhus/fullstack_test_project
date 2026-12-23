@@ -38,7 +38,7 @@ FastAPI обслуживает гостевые сессии, профили, п
   их задают общий базовый `_CloudflareSettings` для `NewsWorkerSettings` (режимы
   `--collect-and-process` и `--process-only`) и `ApiSettings` (только ручка
   `assign-topics`). Пустые значения считаются отсутствующими, токен загружается как `SecretStr`.
-  Обычная выдача новостей к Workers AI не обращается. [Как получить токен и Account ID](../../README.md#новости-из-rss).
+  Обычная выдача новостей к Workers AI не обращается. [Как получить токен и Account ID](../../README.md#новости).
 - При добавлении API разместите модули в `app/api/<feature>/` и подключите их роутеры
   в `create_app`, где задаётся общий префикс `/api`. В самом роутере задаётся только префикс
   ресурса, например `/habits`. Границы router, schemas и service заданы в
