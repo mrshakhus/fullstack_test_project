@@ -89,12 +89,4 @@
   background: #fdecec;
 }
 
-.dashboard-news-admin .news-admin-confirm-button {
-  color: #fff;
-  border-color: #9c2c2c;
-  background: #b23a3a;
-}
 
-.dashboard-news-admin .news-admin-confirm-button:hover:not(:disabled, [aria-disabled='true']) {
-  background: #9c2c2c;
-}

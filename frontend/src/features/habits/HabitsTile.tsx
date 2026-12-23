@@ -3,6 +3,8 @@ import type { FormEvent, RefObject } from 'react';
 import type { HabitForDay, HabitListRead } from '../../shared/api/generated/types.gen';
 import { createHabit, deleteHabit, listHabits, loadHabitMonth, setHabitCompletion } from '../../shared/api/habits';
 import { displayDay, monthEnd, monthLabel, monthStart, shiftDay, shiftMonth, weekdayLabel } from '../../shared/lib/calendar-date';
+import { ConfirmDeleteDialog } from '../../shared/ui/ConfirmDeleteDialog';
+import { TrashIcon } from '../../shared/ui/TrashIcon';
 
 type Feedback = { kind: 'idle' | 'saving' } | { kind: 'error' | 'saved'; message: string };
 
@@ -68,19 +70,6 @@ function withToggledDate(item: HabitForDay, toggledDate: string, checked: boolea
   };
 }
 
-function HabitTrashIcon({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M3 6h18" />
-      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-    </svg>
-  );
-}
-
 function HabitWeek({ habit, date, disabled, onToggle }: {
   habit: HabitForDay; date: string; disabled: boolean;
   onToggle: (habit: HabitForDay, day: string) => Promise<void>;
@@ -102,40 +91,6 @@ function HabitWeek({ habit, date, disabled, onToggle }: {
     </div>
   );
 }
-function HabitDeleteDialog({ habitName, deleting, failed, dialogRef, onConfirm, onCancel }: {
-  habitName: string;
-  deleting: boolean;
-  failed: boolean;
-  dialogRef: RefObject<HTMLDialogElement | null>;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <dialog ref={dialogRef} className="habit-delete-dialog"
-      aria-labelledby="habit-delete-title" aria-describedby="habit-delete-text"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}>
-      <div className="habit-delete-dialog-icon" aria-hidden="true">
-        <HabitTrashIcon size={24} />
-      </div>
-      <h3 id="habit-delete-title">Удалить привычку?</h3>
-      <p id="habit-delete-text">«{habitName}» и все её отметки будут удалены безвозвратно.</p>
-      {failed && <p className="dashboard-error" role="alert">Не удалось удалить привычку. Попробуйте ещё раз.</p>}
-      <p className="habit-visually-hidden" role="status">{deleting ? 'Удаляем привычку…' : ''}</p>
-      <div className="habit-delete-dialog-actions">
-        <button type="button" className="dashboard-button" autoFocus aria-disabled={deleting} onClick={onCancel}>
-          Отмена
-        </button>
-        <button type="button" className="dashboard-button habit-delete-confirm-button"
-          aria-label={`Да, удалить привычку: ${habitName}`} aria-disabled={deleting} onClick={onConfirm}>
-          Да, удалить
-        </button>
-      </div>
-    </dialog>
-  );
-}
-
 function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, disabled, deleteDisabled, titleRef, onPreviousMonth, onNextMonth, onToggleDay, onCollapse, onRetry, onDeleteClick }: {
   habitName: string;
   monthStartDate: string;
@@ -163,7 +118,7 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
       <div className="habit-month-panel-header">
         <button type="button" className="dashboard-button habit-month-toggle habit-delete-button"
           aria-label={`Удалить привычку: ${habitName}`} aria-disabled={deleteDisabled} onClick={onDeleteClick}>
-          <HabitTrashIcon />
+          <TrashIcon />
         </button>
         <h3 id="habit-month-title" ref={titleRef} tabIndex={-1}>{habitName}</h3>
         <button type="button" className="dashboard-button habit-month-toggle"
@@ -486,8 +441,12 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
           onRetry={() => setMonthAttempt((value) => value + 1)}
           onDeleteClick={openDeleteDialog}
         />
-        <HabitDeleteDialog
-          habitName={expandedHabit.name}
+        <ConfirmDeleteDialog
+          title="Удалить привычку?"
+          description={`«${expandedHabit.name}» и все её отметки будут удалены безвозвратно.`}
+          confirmLabel="Да, удалить"
+          confirmAriaLabel={`Да, удалить привычку: ${expandedHabit.name}`}
+          deletingLabel="Удаляем привычку…"
           deleting={deletingDelete}
           failed={failedDelete}
           dialogRef={deleteDialogRef}

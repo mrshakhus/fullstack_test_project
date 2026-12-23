@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { assignPendingBatchTopics, collectNewsFromRss, deleteAllNewsArticles, getAssignTopicsStatus, loadNewsSnapshot } from '../../shared/api/news';
+import { ConfirmDeleteDialog } from '../../shared/ui/ConfirmDeleteDialog';
 import './news-admin.css';
 
 type NewsAdminTileProps = {
@@ -32,25 +33,36 @@ function ActionHint({ id, children }: { id: string; children: ReactNode }) {
 }
 
 export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) {
-  const [isConfirming, setIsConfirming] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const [isLoadingSnapshot, setIsLoadingSnapshot] = useState(false);
   const [isCollecting, setIsCollecting] = useState(false);
   const [isAssigning, setIsAssigning] = useState(false);
   const [message, setMessage] = useState<ActionMessage | null>(null);
   const isBusy = isDeleting || isLoadingSnapshot || isCollecting || isAssigning;
 
+  function openDeleteDialog() {
+    setDeleteFailed(false);
+    deleteDialogRef.current?.showModal();
+  }
+
+  function closeDeleteDialog() {
+    if (isDeleting) return;
+    deleteDialogRef.current?.close();
+  }
+
   async function handleConfirmDelete() {
     setIsDeleting(true);
+    setDeleteFailed(false);
     setMessage(null);
     try {
       await deleteAllNewsArticles();
-      setIsConfirming(false);
+      deleteDialogRef.current?.close();
       setMessage({ kind: 'success', text: 'Все новости удалены. Лента ниже обновится.' });
       onNewsChanged();
     } catch {
-      setIsConfirming(false);
-      setMessage({ kind: 'error', text: 'Не удалось удалить новости. Попробуйте ещё раз.' });
+      setDeleteFailed(true);
     } finally {
       setIsDeleting(false);
     }
@@ -160,8 +172,6 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
         <p role="alert" className="dashboard-error">{message.text}</p>
       )}
       <div className="news-admin-actions">
-        {!isConfirming && (
-          <>
             <div className="news-admin-action">
               <button
                 type="button"
@@ -170,7 +180,7 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
                 disabled={!canManage || isBusy}
                 onClick={() => {
                   setMessage(null);
-                  setIsConfirming(true);
+                  openDeleteDialog();
                 }}
               >
                 Удалить все новости
@@ -215,28 +225,6 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
               </button>
               <ActionHint id="news-admin-assign-hint">До 20 новостей, через Cloudflare AI</ActionHint>
             </div>
-          </>
-        )}
-        {isConfirming && (
-          <>
-            <button
-              type="button"
-              className="dashboard-button news-admin-confirm-button"
-              disabled={isBusy}
-              onClick={() => void handleConfirmDelete()}
-            >
-              {isDeleting ? 'Удаляем все новости…' : 'Да, удалить все новости'}
-            </button>
-            <button
-              type="button"
-              className="dashboard-button"
-              disabled={isBusy}
-              onClick={() => setIsConfirming(false)}
-            >
-              Отмена
-            </button>
-          </>
-        )}
       </div>
       {isLoadingSnapshot && (
         <p role="status" className="dashboard-note">
@@ -254,6 +242,18 @@ export function NewsAdminTile({ canManage, onNewsChanged }: NewsAdminTileProps) 
           при сбоях сервиса — до ~2 минут.
         </p>
       )}
+      <ConfirmDeleteDialog
+        title="Удалить все новости?"
+        description="Все новости и адаптация будут удалены. Интересы из профиля сохраняются."
+        confirmLabel="Да, удалить"
+        confirmAriaLabel="Да, удалить все новости"
+        deletingLabel="Удаляем все новости…"
+        deleting={isDeleting}
+        failed={deleteFailed}
+        dialogRef={deleteDialogRef}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={closeDeleteDialog}
+      />
     </section>
   );
 }

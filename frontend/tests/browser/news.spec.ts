@@ -1051,15 +1051,21 @@ test('служебная плитка удаляет новости после �
   expect(Math.max(...adminYs) - Math.min(...adminYs)).toBeLessThanOrEqual(1);
   expect(Math.max(...adminHeights) - Math.min(...adminHeights)).toBeLessThanOrEqual(1);
   await deleteButton.click();
+  const dialog = adminTile.getByRole('dialog', { name: 'Удалить все новости?' });
+  await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate(
+    (element) => getComputedStyle(element, '::backdrop').backdropFilter,
+  )).toContain('blur');
+  const confirmButton = dialog.getByRole('button', { name: 'Да, удалить все новости' });
   await page.mouse.move(0, 0);
-  await expect(adminTile.getByRole('button', { name: 'Да, удалить все новости' }))
-    .toHaveCSS('background-color', 'rgb(178, 58, 58)');
-  await adminTile.getByRole('button', { name: 'Отмена' }).click();
+  await expect(confirmButton).toHaveCSS('background-color', 'rgb(178, 58, 58)');
+  await dialog.getByRole('button', { name: 'Отмена' }).click();
+  await expect(dialog).toBeHidden();
   await expect(deleteButton).toBeVisible();
   expect(deleteRequests).toBe(0);
 
   await deleteButton.click();
-  await adminTile.getByRole('button', { name: 'Да, удалить все новости' }).click();
+  await confirmButton.click();
 
   await expect(adminTile.getByRole('status')).toHaveText('Все новости удалены. Лента ниже обновится.');
   await expect(newsTile.getByRole('link')).toHaveCount(0);
