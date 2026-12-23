@@ -110,6 +110,13 @@ class HabitService:
             )
         )
 
+    @transactional
+    async def delete(self, guest_id: UUID, habit_id: UUID, *, commit: bool) -> None:
+        await self._require_owned_habit(guest_id, habit_id)
+        await self.session.execute(
+            delete(Habit).where(Habit.id == habit_id, Habit.guest_id == guest_id)
+        )
+
     async def history(
         self, guest_id: UUID, habit_id: UUID, from_date: date, to_date: date
     ) -> HabitHistoryRead:

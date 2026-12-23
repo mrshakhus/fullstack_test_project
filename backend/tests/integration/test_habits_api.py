@@ -269,7 +269,9 @@ async def test_list_completed_dates_are_limited_to_current_page_habits(
     }
 
 
-async def test_other_guest_cannot_discover_read_or_update_a_habit(new_client: OpenClient) -> None:
+async def test_other_guest_cannot_discover_read_update_or_delete_a_habit(
+    new_client: OpenClient,
+) -> None:
     owner = await new_client(start_session=True)
     other = await new_client(start_session=True)
     habit_id = await _create_habit_via_api(owner)
@@ -286,6 +288,7 @@ async def test_other_guest_cannot_discover_read_or_update_a_habit(new_client: Op
             await other.get(path, params=params),
             await other.put(f"{path}/{ADJACENT_DAY}"),
             await other.delete(f"{path}/{DAY}"),
+            await other.delete(f"{HABITS}/{inaccessible_id}"),
         ]
         for response in responses:
             assert response.status_code == 404
@@ -294,6 +297,40 @@ async def test_other_guest_cannot_discover_read_or_update_a_habit(new_client: Op
     history = await owner.get(history_path, params=params)
     assert history.status_code == 200
     assert history.json() == {"completed_dates": [DAY]}
+
+
+async def test_delete_habit_removes_it_with_its_completions(
+    new_client: OpenClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    """Удаление своей привычки сносит её и все отметки каскадом.
+
+    Повторное удаление — тот же 404, что у несуществующей привычки.
+    """
+    guest = await new_client(start_session=True)
+    habit_id = await _create_habit_via_api(guest)
+    history_path = f"{HABITS}/{habit_id}/completions"
+    for day in (DAY, ADJACENT_DAY):
+        assert (await guest.put(f"{history_path}/{day}")).status_code == 204
+
+    deleted = await guest.delete(f"{HABITS}/{habit_id}", headers={"Origin": ORIGIN})
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert deleted.headers["cache-control"] == "no-store"
+    listing = await guest.get(HABITS, params={"date": DAY})
+    assert listing.status_code == 200
+    assert listing.json() == {"date": DAY, "items": [], "next_offset": None}
+    gone_history = await guest.get(history_path, params={"from_date": DAY, "to_date": ADJACENT_DAY})
+    assert gone_history.status_code == 404
+    assert gone_history.json() == {"detail": "Привычка не найдена"}
+    async with session_factory() as reader:
+        assert await reader.get(Habit, UUID(habit_id)) is None
+        statement = select(HabitCompletion.day).where(HabitCompletion.habit_id == UUID(habit_id))
+        assert not list(await reader.scalars(statement))
+
+    repeated = await guest.delete(f"{HABITS}/{habit_id}", headers={"Origin": ORIGIN})
+    assert repeated.status_code == 404
+    assert repeated.json() == {"detail": "Привычка не найдена"}
+    assert repeated.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize(
@@ -310,6 +347,7 @@ async def test_other_guest_cannot_discover_read_or_update_a_habit(new_client: Op
         ),
         pytest.param("PUT", f"{HISTORY_PATH_TEMPLATE}/{DAY}", None, None, id="mark"),
         pytest.param("DELETE", f"{HISTORY_PATH_TEMPLATE}/{DAY}", None, None, id="unmark"),
+        pytest.param("DELETE", f"{HABITS}/{{habit_id}}", None, None, id="delete-habit"),
     ],
 )
 async def test_habits_require_a_guest_session(
@@ -343,6 +381,7 @@ async def test_foreign_origin_cannot_create_or_change_habits(new_client: OpenCli
         await guest.post(HABITS, json={"name": "Писать"}, headers=other_origin),
         await guest.put(f"{history_path}/{ADJACENT_DAY}", headers=other_origin),
         await guest.delete(f"{history_path}/{DAY}", headers=other_origin),
+        await guest.delete(f"{HABITS}/{habit_id}", headers=other_origin),
     ):
         assert response.status_code == 403
         assert response.headers["cache-control"] == "no-store"

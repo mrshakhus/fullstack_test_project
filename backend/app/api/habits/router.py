@@ -88,6 +88,23 @@ async def unmark_habit_day(
         raise HTTPException(status_code=404, detail=str(error)) from error
 
 
+@router.delete(
+    "/{habit_id}",
+    status_code=204,
+    dependencies=[Depends(require_same_origin)],
+    responses={403: ORIGIN_FORBIDDEN, 404: _HABIT_NOT_FOUND},
+)
+async def delete_habit(
+    habit_id: UUID,
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
+) -> None:
+    try:
+        await HabitService(session).delete(guest_id, habit_id, commit=True)
+    except HabitNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
 @router.get("/{habit_id}/completions", responses={404: _HABIT_NOT_FOUND})
 async def habit_history(
     habit_id: UUID,
