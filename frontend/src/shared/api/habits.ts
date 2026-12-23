@@ -8,6 +8,7 @@ import type {
   HabitRead,
   ListHabitsApiHabitsGetData,
   MarkHabitDayApiHabitsHabitIdCompletionsDatePutData,
+  RenameHabitApiHabitsHabitIdPatchData,
 } from './generated/types.gen';
 import { shiftDay } from '../lib/calendar-date';
 import { apiRequest } from './request';
@@ -80,6 +81,23 @@ export async function createHabit(habit: CreateHabitApiHabitsPostData['body']): 
   const body: unknown = await response.json();
   if (!isHabit(body)) {
     throw new Error('Unexpected new habit response');
+  }
+  return body;
+}
+
+export async function renameHabit(
+  { habit_id }: RenameHabitApiHabitsHabitIdPatchData['path'],
+  habit: RenameHabitApiHabitsHabitIdPatchData['body'],
+): Promise<HabitRead> {
+  const response = await apiRequest(`${habitsPath}/${encodeURIComponent(habit_id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(habit),
+  });
+  expectStatus(response, 200);
+  const body: unknown = await response.json();
+  if (!isHabit(body)) {
+    throw new Error('Unexpected renamed habit response');
   }
   return body;
 }

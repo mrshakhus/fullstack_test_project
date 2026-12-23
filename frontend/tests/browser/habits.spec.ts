@@ -358,3 +358,78 @@ test('создание требует валидного имени и ручн�
   await expect(habits.getByRole('button', { name: 'Показать ещё' })).toHaveCount(0);
   await expect(habits.getByRole('button', { name: /История:/ })).toHaveCount(0);
 });
+
+test('переименование в развёрнутой панели: валидация, ошибка сети, отмена и сохранение', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-03-02T00:30:00Z'));
+  const patched: unknown[] = [];
+  let currentName = habit.name;
+  await page.route('/api/**', async (route) => {
+    const request = route.request();
+    const { pathname, search } = new URL(request.url());
+    const call = `${request.method()} ${pathname === '/api/news' ? pathname + search : pathname}`;
+    if (call === 'POST /api/guest-session') {
+      await route.fulfill({ status: 204 });
+    } else if (call === newsCall) {
+      await route.fulfill({ json: emptyNews });
+    } else if (call === 'GET /api/profile') {
+      await route.fulfill({ status: 404, json: { detail: 'Профиль не найден' } });
+    } else if (call === 'GET /api/habits') {
+      await route.fulfill({
+        json: { date: today, items: [{ ...habit, name: currentName, completed: false, completed_dates: [] }], next_offset: null },
+      });
+    } else if (call === `GET ${completions}`) {
+      await route.fulfill({ json: { completed_dates: [] } });
+    } else if (call === `PATCH /api/habits/${habit.id}`) {
+      patched.push(request.postDataJSON());
+      if (patched.length === 1) {
+        await route.fulfill({ status: 500 });
+      } else {
+        const last: unknown = patched[patched.length - 1];
+        if (typeof last === 'object' && last !== null && 'name' in last && typeof last.name === 'string') {
+          currentName = last.name;
+        }
+        await route.fulfill({ json: { id: habit.id, name: currentName } });
+      }
+    } else {
+      await route.abort();
+    }
+  });
+
+  await page.goto('/');
+  const habits = page.getByRole('region', { name: 'Привычки' });
+  await habits.getByRole('button', { name: `Развернуть месяц: ${habit.name}` }).click();
+  await expect(habits.getByRole('heading', { name: habit.name })).toBeFocused();
+
+  const editButton = habits.getByRole('button', { name: `Переименовать привычку: ${habit.name}` });
+  await editButton.click();
+  const input = habits.getByLabel('Новое название привычки');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(habit.name);
+  const saveButton = habits.getByRole('button', { name: `Сохранить название: ${habit.name}` });
+
+  await input.fill('   ');
+  await saveButton.click();
+  await expect(habits.getByRole('alert')).toContainText('от 1 до 100 символов');
+  expect(patched).toEqual([]);
+
+  await input.fill('  Утренняя разминка  ');
+  await saveButton.click();
+  await expect(habits.getByRole('alert')).toContainText('Не удалось переименовать привычку');
+  await expect(input).toHaveValue('  Утренняя разминка  ');
+  expect(patched).toEqual([{ name: 'Утренняя разминка' }]);
+
+  await input.press('Escape');
+  await expect(habits.getByRole('heading', { name: habit.name })).toBeFocused();
+  await expect(editButton).toBeVisible();
+
+  await editButton.click();
+  await expect(input).toHaveValue(habit.name);
+  await input.fill('Утренняя разминка');
+  await habits.getByRole('button', { name: `Сохранить название: ${habit.name}` }).click();
+  await expect(habits.getByRole('heading', { name: 'Утренняя разминка' })).toBeFocused();
+  expect(patched).toEqual([{ name: 'Утренняя разминка' }, { name: 'Утренняя разминка' }]);
+
+  await habits.getByRole('button', { name: 'Свернуть месяц: Утренняя разминка' }).click();
+  await expect(habits.getByRole('button', { name: 'Развернуть месяц: Утренняя разминка' })).toBeVisible();
+  await expect(habits.getByRole('checkbox', { name: 'Утренняя разминка, 1 марта 2026 г.' })).toBeVisible();
+});

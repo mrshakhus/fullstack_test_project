@@ -13,6 +13,7 @@ from app.api.habits.schemas import (
     HabitListQuery,
     HabitListRead,
     HabitRead,
+    HabitUpdate,
 )
 from app.api.habits.service import HabitNotFoundError, HabitService
 from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
@@ -50,6 +51,23 @@ async def list_habits(
     return await HabitService(session).list_for_day(
         guest_id, query.date, limit=query.limit, offset=query.offset
     )
+
+
+@router.patch(
+    "/{habit_id}",
+    dependencies=[Depends(require_same_origin)],
+    responses={403: ORIGIN_FORBIDDEN, 404: _HABIT_NOT_FOUND},
+)
+async def rename_habit(
+    habit_id: UUID,
+    data: HabitUpdate,
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
+) -> HabitRead:
+    try:
+        return await HabitService(session).rename(guest_id, habit_id, data.name, commit=True)
+    except HabitNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
 
 
 @router.put(

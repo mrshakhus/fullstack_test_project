@@ -25,15 +25,22 @@ def _require_calendar_date(value: object) -> str:
 type CalendarDate = Annotated[date, BeforeValidator(_require_calendar_date)]
 
 
+HabitName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]+$"),
+]
+
+
 class HabitCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True, min_length=1, max_length=100, pattern=r"^[^\x00]+$"
-        ),
-    ]
+    name: HabitName
+
+
+class HabitUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: HabitName
 
 
 class HabitRead(BaseModel):

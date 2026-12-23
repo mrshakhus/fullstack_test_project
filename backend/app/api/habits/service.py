@@ -32,6 +32,12 @@ class HabitService:
         await self.session.flush()
         return HabitRead(id=habit.id, name=habit.name)
 
+    @transactional
+    async def rename(self, guest_id: UUID, habit_id: UUID, name: str, *, commit: bool) -> HabitRead:
+        habit = await self._require_owned_habit(guest_id, habit_id)
+        habit.name = name
+        return HabitRead(id=habit.id, name=habit.name)
+
     async def list_for_day(
         self, guest_id: UUID, day: date, *, limit: int, offset: int
     ) -> HabitListRead:
@@ -85,12 +91,13 @@ class HabitService:
             completed_dates_by_habit[completion_habit_id].append(completion_day)
         return completed_dates_by_habit
 
-    async def _require_owned_habit(self, guest_id: UUID, habit_id: UUID) -> None:
-        owned_id = await self.session.scalar(
-            select(Habit.id).where(Habit.id == habit_id, Habit.guest_id == guest_id)
+    async def _require_owned_habit(self, guest_id: UUID, habit_id: UUID) -> Habit:
+        habit = await self.session.scalar(
+            select(Habit).where(Habit.id == habit_id, Habit.guest_id == guest_id)
         )
-        if owned_id is None:
+        if habit is None:
             raise HabitNotFoundError()
+        return habit
 
     @transactional
     async def mark_day(self, guest_id: UUID, habit_id: UUID, day: date, *, commit: bool) -> None:

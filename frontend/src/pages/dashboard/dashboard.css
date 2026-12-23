@@ -266,6 +266,20 @@ body {
   text-align: center;
 }
 
+.habit-rename-form {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-inline-size: 0;
+  gap: 0.5rem;
+}
+
+.habit-rename-input {
+  flex: 1;
+  min-inline-size: 0;
+  text-align: center;
+}
+
 .habit-delete-button {
   color: #8f1d1d;
   border-color: #b26060;

@@ -289,6 +289,7 @@ async def test_other_guest_cannot_discover_read_update_or_delete_a_habit(
             await other.put(f"{path}/{ADJACENT_DAY}"),
             await other.delete(f"{path}/{DAY}"),
             await other.delete(f"{HABITS}/{inaccessible_id}"),
+            await other.patch(f"{HABITS}/{inaccessible_id}", json={"name": "Писать"}),
         ]
         for response in responses:
             assert response.status_code == 404
@@ -297,6 +298,11 @@ async def test_other_guest_cannot_discover_read_update_or_delete_a_habit(
     history = await owner.get(history_path, params=params)
     assert history.status_code == 200
     assert history.json() == {"completed_dates": [DAY]}
+    listing = await owner.get(HABITS, params={"date": DAY})
+    assert listing.status_code == 200
+    assert listing.json()["items"] == [
+        {"id": habit_id, "name": "Читать", "completed": True, "completed_dates": [DAY]}
+    ]
 
 
 async def test_delete_habit_removes_it_with_its_completions(
@@ -333,6 +339,78 @@ async def test_delete_habit_removes_it_with_its_completions(
     assert repeated.headers["cache-control"] == "no-store"
 
 
+async def test_rename_habit_trims_the_name_and_preserves_completions(
+    new_client: OpenClient, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    """Переименование меняет только название: отметки привычки сохраняются.
+
+    Новое имя приходит с пробелами по краям, чтобы проверить ту же обрезку,
+    что и при создании; результат сверяется из отдельной сессии БД.
+    """
+    guest = await new_client(start_session=True)
+    habit_id = await _create_habit_via_api(guest)
+    assert (await guest.put(f"{HABITS}/{habit_id}/completions/{DAY}")).status_code == 204
+
+    renamed = await guest.patch(
+        f"{HABITS}/{habit_id}", json={"name": "  Читать книги  "}, headers={"Origin": ORIGIN}
+    )
+
+    assert renamed.status_code == 200
+    assert renamed.headers["cache-control"] == "no-store"
+    assert renamed.json() == {"id": habit_id, "name": "Читать книги"}
+    async with session_factory() as reader:
+        habit = await reader.get(Habit, UUID(habit_id))
+        assert habit is not None
+        assert habit.name == "Читать книги"
+        assert await reader.get(HabitCompletion, (habit.id, date.fromisoformat(DAY))) is not None
+    listing = await guest.get(HABITS, params={"date": DAY})
+    assert listing.status_code == 200
+    assert listing.json() == {
+        "date": DAY,
+        "items": [
+            {
+                "id": habit_id,
+                "name": "Читать книги",
+                "completed": True,
+                "completed_dates": [DAY],
+            }
+        ],
+        "next_offset": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "field", "error_type"),
+    [
+        pytest.param({"name": "   "}, "name", "string_too_short", id="blank-name"),
+        pytest.param({"name": "x" * 101}, "name", "string_too_long", id="long-name"),
+        pytest.param({"name": "Читать\u0000"}, "name", "string_pattern_mismatch", id="nul-in-name"),
+        pytest.param(
+            {"name": "Читать", "guest_id": str(UUID(int=1))},
+            "guest_id",
+            "extra_forbidden",
+            id="owner-id-in-body",
+        ),
+    ],
+)
+async def test_rename_rejects_invalid_body_without_writing(
+    new_client: OpenClient, body: dict[str, str], field: str, error_type: str
+) -> None:
+    """Невалидное новое имя отклоняется с 422, а прежнее имя и отметка остаются."""
+    guest = await new_client(start_session=True)
+    habit_id = await _create_habit_via_api(guest)
+    assert (await guest.put(f"{HABITS}/{habit_id}/completions/{DAY}")).status_code == 204
+
+    response = await guest.patch(f"{HABITS}/{habit_id}", json=body)
+
+    _assert_validation_error(response, ["body", field], error_type=error_type)
+    daily = await guest.get(HABITS, params={"date": DAY})
+    assert daily.status_code == 200
+    assert daily.json()["items"] == [
+        {"id": habit_id, "name": "Читать", "completed": True, "completed_dates": [DAY]}
+    ]
+
+
 @pytest.mark.parametrize(
     ("method", "path_template", "params", "body"),
     [
@@ -348,6 +426,9 @@ async def test_delete_habit_removes_it_with_its_completions(
         pytest.param("PUT", f"{HISTORY_PATH_TEMPLATE}/{DAY}", None, None, id="mark"),
         pytest.param("DELETE", f"{HISTORY_PATH_TEMPLATE}/{DAY}", None, None, id="unmark"),
         pytest.param("DELETE", f"{HABITS}/{{habit_id}}", None, None, id="delete-habit"),
+        pytest.param(
+            "PATCH", f"{HABITS}/{{habit_id}}", None, {"name": "Писать"}, id="rename-habit"
+        ),
     ],
 )
 async def test_habits_require_a_guest_session(
@@ -382,6 +463,7 @@ async def test_foreign_origin_cannot_create_or_change_habits(new_client: OpenCli
         await guest.put(f"{history_path}/{ADJACENT_DAY}", headers=other_origin),
         await guest.delete(f"{history_path}/{DAY}", headers=other_origin),
         await guest.delete(f"{HABITS}/{habit_id}", headers=other_origin),
+        await guest.patch(f"{HABITS}/{habit_id}", json={"name": "Писать"}, headers=other_origin),
     ):
         assert response.status_code == 403
         assert response.headers["cache-control"] == "no-store"

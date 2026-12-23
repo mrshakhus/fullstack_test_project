@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, RefObject } from 'react';
 import type { HabitForDay, HabitListRead } from '../../shared/api/generated/types.gen';
-import { createHabit, deleteHabit, listHabits, loadHabitMonth, setHabitCompletion } from '../../shared/api/habits';
+import { createHabit, deleteHabit, listHabits, loadHabitMonth, renameHabit, setHabitCompletion } from '../../shared/api/habits';
 import { displayDay, monthEnd, monthLabel, monthStart, shiftDay, shiftMonth, weekdayLabel } from '../../shared/lib/calendar-date';
 import { ConfirmDeleteDialog } from '../../shared/ui/ConfirmDeleteDialog';
+import { PencilIcon } from '../../shared/ui/PencilIcon';
 import { TrashIcon } from '../../shared/ui/TrashIcon';
 
 type Feedback = { kind: 'idle' | 'saving' } | { kind: 'error' | 'saved'; message: string };
@@ -91,14 +92,14 @@ function HabitWeek({ habit, date, disabled, onToggle }: {
     </div>
   );
 }
-function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, disabled, deleteDisabled, titleRef, onPreviousMonth, onNextMonth, onToggleDay, onCollapse, onRetry, onDeleteClick }: {
+function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, disabled, busy, titleRef, onPreviousMonth, onNextMonth, onToggleDay, onCollapse, onRetry, onDeleteClick, onRename }: {
   habitName: string;
   monthStartDate: string;
   loaded: LoadedMonth | undefined;
   stale: boolean;
   failed: boolean;
   disabled: boolean;
-  deleteDisabled: boolean;
+  busy: boolean;
   titleRef: RefObject<HTMLHeadingElement | null>;
   onPreviousMonth: () => void;
   onNextMonth: () => void;
@@ -106,27 +107,103 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
   onCollapse: () => void;
   onRetry: () => void;
   onDeleteClick: () => void;
+  onRename: (name: string) => Promise<boolean>;
 }) {
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState(habitName);
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState<string>();
+  const wasEditingRef = useRef(false);
   const displayMonthStart = loaded?.monthStart ?? monthStartDate;
   const monthDays = Array.from({ length: 31 }, (_, index) => shiftDay(displayMonthStart, index))
     .filter((day) => day <= monthEnd(displayMonthStart));
   const leadingBlanks = (new Date(`${displayMonthStart}T00:00:00Z`).getUTCDay() + 6) % 7;
   const dates = loaded?.dates ?? [];
   const completedCount = monthDays.filter((day) => dates.includes(day)).length;
+
+  // После отмены или сохранения заголовок возвращается на место поля ввода — фокус снова на нём.
+  useEffect(() => {
+    if (wasEditingRef.current && !editingName) titleRef.current?.focus();
+    wasEditingRef.current = editingName;
+  }, [editingName, titleRef]);
+
+  function startRenaming() {
+    if (busy || savingName) return;
+    setDraftName(habitName);
+    setNameError(undefined);
+    setEditingName(true);
+  }
+
+  function cancelRenaming() {
+    if (savingName) return;
+    setNameError(undefined);
+    setEditingName(false);
+  }
+
+  async function submitRename(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingName) return;
+    const trimmed = draftName.trim();
+    if (!trimmed || [...trimmed].length > 100) {
+      setNameError('Введите название длиной от 1 до 100 символов.');
+      return;
+    }
+    if (trimmed === habitName) {
+      setEditingName(false);
+      return;
+    }
+    setSavingName(true);
+    setNameError(undefined);
+    const saved = await onRename(trimmed);
+    setSavingName(false);
+    if (saved) {
+      setEditingName(false);
+    } else {
+      setNameError('Не удалось переименовать привычку. Название сохранено в поле — попробуйте ещё раз.');
+    }
+  }
+
   return (
-    <section className="habit-month-panel" id="habit-month-panel" aria-labelledby="habit-month-title" aria-busy={stale}>
+    <section className="habit-month-panel" id="habit-month-panel" aria-labelledby={editingName ? undefined : 'habit-month-title'} aria-busy={stale}>
       <div className="habit-month-panel-header">
         <button type="button" className="dashboard-button habit-month-toggle habit-delete-button"
-          aria-label={`Удалить привычку: ${habitName}`} aria-disabled={deleteDisabled} onClick={onDeleteClick}>
+          aria-label={`Удалить привычку: ${habitName}`} aria-disabled={busy || editingName || savingName}
+          onClick={() => { if (!busy && !editingName && !savingName) onDeleteClick(); }}>
           <TrashIcon />
         </button>
-        <h3 id="habit-month-title" ref={titleRef} tabIndex={-1}>{habitName}</h3>
+        {editingName ? (
+          <form className="habit-rename-form" onSubmit={(event) => void submitRename(event)}
+            onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); cancelRenaming(); } }}>
+            <label className="habit-visually-hidden" htmlFor="habit-rename-name">Новое название привычки</label>
+            <input className="dashboard-input habit-rename-input" id="habit-rename-name" value={draftName}
+              readOnly={savingName} autoFocus onFocus={(event) => event.currentTarget.select()}
+              onChange={(event) => { setDraftName(event.currentTarget.value); setNameError(undefined); }} />
+            <button type="submit" className="dashboard-button habit-month-toggle"
+              aria-label={`Сохранить название: ${habitName}`} aria-disabled={savingName}>
+              <span aria-hidden="true">✓</span>
+            </button>
+            <button type="button" className="dashboard-button habit-month-toggle"
+              aria-label={`Отменить переименование: ${habitName}`} aria-disabled={savingName} onClick={cancelRenaming}>
+              <span aria-hidden="true">✕</span>
+            </button>
+          </form>
+        ) : (
+          <>
+            <h3 id="habit-month-title" ref={titleRef} tabIndex={-1}>{habitName}</h3>
+            <button type="button" className="dashboard-button habit-month-toggle"
+              aria-label={`Переименовать привычку: ${habitName}`} aria-disabled={busy} onClick={startRenaming}>
+              <PencilIcon />
+            </button>
+          </>
+        )}
         <button type="button" className="dashboard-button habit-month-toggle"
           aria-label={`Свернуть месяц: ${habitName}`} aria-expanded={true} aria-controls="habit-month-panel"
-          onClick={onCollapse}>
+          aria-disabled={editingName}
+          onClick={() => { if (!editingName) onCollapse(); }}>
           <span aria-hidden="true">▴</span>
         </button>
       </div>
+      {editingName && nameError !== undefined && <p className="dashboard-error" role="alert">{nameError}</p>}
       <div className="habit-month-controls">
         <button type="button" className="dashboard-button habit-month-toggle" aria-label="Предыдущий месяц" onClick={onPreviousMonth}>
           <span aria-hidden="true">←</span>
@@ -156,7 +233,7 @@ function HabitMonthPanel({ habitName, monthStartDate, loaded, stale, failed, dis
               <label key={day} className="habit-week-day">
                 <span aria-hidden="true">{Number(day.slice(8))}</span>
                 <input type="checkbox" checked={dates.includes(day)}
-                  aria-label={`${habitName}, ${displayDay(day)}`} aria-disabled={disabled}
+                  aria-label={`${habitName}, ${displayDay(day)}`} aria-disabled={disabled || savingName}
                   onChange={() => void onToggleDay(day)} />
               </label>
             ))}
@@ -366,6 +443,29 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
     });
   }
 
+  async function renameExpandedHabit(name: string): Promise<boolean> {
+    if (!expandedHabit || savingHabits.has(expandedHabit.id)) return false;
+    const habitId = expandedHabit.id;
+    try {
+      const renamed = await renameHabit({ habit_id: habitId }, { name });
+      setExpandedHabit((current) => current?.id === habitId ? { id: habitId, name: renamed.name } : current);
+      setList((current) => current.kind === 'ready' ? {
+        ...current,
+        loaded: {
+          ...current.loaded,
+          page: {
+            ...current.loaded.page,
+            items: current.loaded.page.items.map((item) => item.id === habitId
+              ? { ...item, name: renamed.name } : item),
+          },
+        },
+      } : current);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function openDeleteDialog() {
     if (!expandedHabit || savingHabits.has(expandedHabit.id)) return;
     setFailedDelete(false);
@@ -432,7 +532,7 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
           stale={isMonthStale}
           failed={monthFailed}
           disabled={savingHabits.has(expandedHabit.id) || isRefreshing || isMonthStale}
-          deleteDisabled={savingHabits.has(expandedHabit.id)}
+          busy={savingHabits.has(expandedHabit.id)}
           titleRef={monthTitleRef}
           onPreviousMonth={() => setViewedMonth((current) => shiftMonth(current, -1))}
           onNextMonth={() => setViewedMonth((current) => shiftMonth(current, 1))}
@@ -440,6 +540,7 @@ function HabitsForDay({ date, revision, todayPresses, pendingMarks, onHabitDelet
           onCollapse={collapseMonth}
           onRetry={() => setMonthAttempt((value) => value + 1)}
           onDeleteClick={openDeleteDialog}
+          onRename={renameExpandedHabit}
         />
         <ConfirmDeleteDialog
           title="Удалить привычку?"
