@@ -170,6 +170,9 @@ loopback-порт (5032 по образцу). Он создаёт Compose-про
      `education`, `business_and_industry`, `ai_and_computing`.
      В JSON и PostgreSQL коды остаются строками; `ProfileRead` возвращает их как `NewsTopic`.
      Пустой список допустим.
+    - `DELETE /api/guest-session/data` в одной транзакции удаляет привычки гостя и его профиль
+      (оценки и веса новостей уходят каскадом с профилем); гостевая cookie сохраняется, ответ `204`
+      без тела, повторный сброс тоже `204`.
    - Обе операции профиля возвращают `401` без действующей cookie. Если браузер прислал `Origin`,
      `POST` и `PUT` отвергают запрос с другого origin (`403`).
     - Middleware добавляет `Cache-Control: no-store` к ответам `/api/guest-session`,

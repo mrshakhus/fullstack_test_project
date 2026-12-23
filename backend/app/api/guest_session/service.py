@@ -2,6 +2,12 @@ import hmac
 import re
 from uuid import UUID
 
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Habit, Profile
+from app.db.transactions import transactional
+
 GUEST_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 _TOKEN_PATTERN = re.compile(r"([0-9a-f]{32})\.([1-9][0-9]{0,11})\.([0-9a-f]{64})")
 
@@ -28,3 +34,21 @@ def verify_guest_session(token: str, *, key: bytes, now: int) -> UUID | None:
     if now >= int(expires_at):
         return None
     return UUID(hex=guest_hex)
+
+
+class GuestDataService:
+    """Серверные данные одного гостя, адресуемые по UUID из гостевой сессии."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    @transactional
+    async def delete_all(self, guest_id: UUID, *, commit: bool) -> None:
+        """Удаляет привычки гостя и его профиль в одной транзакции.
+
+        Оценки новостей и веса адаптации связаны с профилем внешними ключами
+        с каскадным удалением, поэтому удаляются вместе с ним. Сама cookie
+        не изменяется: тот же гость остаётся с пустыми данными.
+        """
+        await self.session.execute(delete(Habit).where(Habit.guest_id == guest_id))
+        await self.session.execute(delete(Profile).where(Profile.id == guest_id))

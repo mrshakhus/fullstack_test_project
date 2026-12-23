@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { NewsTopic, ProfileRead, ZodiacSign } from '../../shared/api/generated/types.gen';
+import { deleteGuestData } from '../../shared/api/guest-session';
 import { loadGuestProfile, ProfileApiError, saveGuestProfile } from '../../shared/api/profile';
+import { ConfirmDeleteDialog } from '../../shared/ui/ConfirmDeleteDialog';
+import { TrashIcon } from '../../shared/ui/TrashIcon';
 import { isNewsTopic, newsTopicCodes, newsTopicLabels } from '../../shared/lib/news-topics';
 import { zodiacLabels } from '../../shared/lib/zodiac';
 import './profile.css';
@@ -21,6 +24,7 @@ export type SavedProfileState =
 
 type ProfileTileProps = {
   onSavedProfileChange: (state: SavedProfileState) => void;
+  onGuestDataReset: () => void;
 };
 
 function toSavedProfileState(profile: ProfileRead | null): SavedProfileState {
@@ -41,11 +45,14 @@ function saveErrorMessage(error: unknown): string {
   return 'Не удалось сохранить профиль. Введённые данные не сброшены — попробуйте ещё раз.';
 }
 
-function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps & { initialProfile: ProfileRead | null }) {
+function ProfileForm({ initialProfile, onSavedProfileChange, onGuestDataReset }: ProfileTileProps & { initialProfile: ProfileRead | null }) {
   const [birthDate, setBirthDate] = useState(initialProfile?.birth_date ?? '');
   const [interests, setInterests] = useState(() => initialProfile?.interests.filter(isNewsTopic) ?? []);
   const [savedProfile, setSavedProfile] = useState(initialProfile);
   const [saveState, setSaveState] = useState<SaveState>({ kind: 'idle' });
+  const [deletingData, setDeletingData] = useState(false);
+  const [failedDataReset, setFailedDataReset] = useState(false);
+  const deleteDialogRef = useRef<HTMLDialogElement>(null);
   const isSaving = saveState.kind === 'saving';
   // Сервер проверяет будущие даты относительно текущей даты UTC.
   const today = new Date().toISOString().slice(0, 10);
@@ -64,6 +71,33 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
     } catch (error) {
       setSaveState({ kind: 'error', message: saveErrorMessage(error) });
     }
+  }
+
+  function openResetDialog() {
+    if (isSaving || deletingData) return;
+    setFailedDataReset(false);
+    deleteDialogRef.current?.showModal();
+  }
+
+  function closeResetDialog() {
+    if (deletingData) return;
+    deleteDialogRef.current?.close();
+  }
+
+  async function resetGuestData() {
+    if (deletingData) return;
+    setDeletingData(true);
+    setFailedDataReset(false);
+    try {
+      await deleteGuestData();
+    } catch {
+      setDeletingData(false);
+      setFailedDataReset(true);
+      return;
+    }
+    setDeletingData(false);
+    deleteDialogRef.current?.close();
+    onGuestDataReset();
   }
 
   return (
@@ -121,6 +155,11 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
         </fieldset>
 
         <div className="profile-actions">
+          <button className="profile-button profile-danger-button profile-reset-button" type="button"
+            aria-label="Сбросить все данные" data-tooltip="Сбросить все данные"
+            aria-disabled={isSaving} onClick={openResetDialog}>
+            <TrashIcon />
+          </button>
           <span
             role="status"
             className={`profile-save-status${saveState.kind === 'saved' ? ' is-saved' : ''}`}
@@ -153,13 +192,33 @@ function ProfileForm({ initialProfile, onSavedProfileChange }: ProfileTileProps 
         </div>
         {saveState.kind === 'error' && <p className="profile-error" role="alert">{saveState.message}</p>}
       </form>
+      <ConfirmDeleteDialog
+        title="Сбросить все данные?"
+        description="Профиль, привычки со всеми отметками, а также оценки и веса новостей будут удалены безвозвратно. Гостевой доступ и локальные кубик с таро не затрагиваются."
+        confirmLabel="Да, сбросить"
+        confirmAriaLabel="Да, сбросить все данные гостя"
+        deletingLabel="Сбрасываем данные…"
+        deleting={deletingData}
+        failed={failedDataReset}
+        dialogRef={deleteDialogRef}
+        onConfirm={() => void resetGuestData()}
+        onCancel={closeResetDialog}
+      />
     </div>
   );
 }
 
-export function ProfileTile({ onSavedProfileChange }: ProfileTileProps) {
+export function ProfileTile({ onSavedProfileChange, onGuestDataReset }: ProfileTileProps) {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
+  const titleRef = useRef<HTMLHeadingElement>(null);
+
+  function handleGuestDataReset() {
+    onGuestDataReset();
+    setLoadState({ kind: 'loading' });
+    setLoadAttempt((attempt) => attempt + 1);
+    titleRef.current?.focus();
+  }
 
   useEffect(() => {
     let active = true;
@@ -185,7 +244,7 @@ export function ProfileTile({ onSavedProfileChange }: ProfileTileProps) {
 
   return (
     <section className="dashboard-tile dashboard-profile" aria-labelledby="profile-title">
-      <h2 id="profile-title">Гостевой профиль</h2>
+      <h2 id="profile-title" ref={titleRef} tabIndex={-1}>Гостевой профиль</h2>
       <p className="dashboard-note">Профиль необязателен. Укажите дату рождения и выберите интересные вам темы.</p>
 
       {loadState.kind === 'loading' && <p className="profile-card" role="status">Загружаем профиль…</p>}
@@ -202,7 +261,8 @@ export function ProfileTile({ onSavedProfileChange }: ProfileTileProps) {
         </div>
       )}
       {loadState.kind === 'ready' && (
-        <ProfileForm initialProfile={loadState.profile} onSavedProfileChange={onSavedProfileChange} />
+        <ProfileForm initialProfile={loadState.profile} onSavedProfileChange={onSavedProfileChange}
+          onGuestDataReset={handleGuestDataReset} />
       )}
     </section>
   );

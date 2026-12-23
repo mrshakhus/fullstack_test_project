@@ -421,6 +421,33 @@ export type StartGuestSessionApiGuestSessionPostResponses = {
 
 export type StartGuestSessionApiGuestSessionPostResponse = StartGuestSessionApiGuestSessionPostResponses[keyof StartGuestSessionApiGuestSessionPostResponses];
 
+export type DeleteGuestDataApiGuestSessionDataDeleteData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/guest-session/data';
+};
+
+export type DeleteGuestDataApiGuestSessionDataDeleteErrors = {
+    /**
+     * Нет действующей сессии
+     */
+    401: unknown;
+    /**
+     * Недопустимый источник запроса
+     */
+    403: unknown;
+};
+
+export type DeleteGuestDataApiGuestSessionDataDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteGuestDataApiGuestSessionDataDeleteResponse = DeleteGuestDataApiGuestSessionDataDeleteResponses[keyof DeleteGuestDataApiGuestSessionDataDeleteResponses];
+
 export type GetProfileApiProfileGetData = {
     body?: never;
     path?: never;

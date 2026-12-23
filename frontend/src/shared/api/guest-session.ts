@@ -1,7 +1,11 @@
-import type { StartGuestSessionApiGuestSessionPostData } from './generated/types.gen';
+import type {
+  DeleteGuestDataApiGuestSessionDataDeleteData,
+  StartGuestSessionApiGuestSessionPostData,
+} from './generated/types.gen';
 import { apiRequest } from './request';
 
 const path: StartGuestSessionApiGuestSessionPostData['url'] = '/api/guest-session';
+const dataPath: DeleteGuestDataApiGuestSessionDataDeleteData['url'] = '/api/guest-session/data';
 let pendingSession: Promise<void> | undefined;
 
 export function openGuestSession(): Promise<void> {
@@ -12,4 +16,11 @@ export function openGuestSession(): Promise<void> {
     }
   }).finally(() => { pendingSession = undefined; });
   return pendingSession;
+}
+
+export async function deleteGuestData(): Promise<void> {
+  const response = await apiRequest(dataPath, { method: 'DELETE' });
+  if (response.status !== 204) {
+    throw new Error(`Guest data API returned HTTP ${response.status}`);
+  }
 }

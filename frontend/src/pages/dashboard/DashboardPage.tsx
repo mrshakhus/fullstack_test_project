@@ -19,6 +19,7 @@ export function DashboardPage() {
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [savedProfile, setSavedProfile] = useState<SavedProfileState>({ kind: 'loading' });
   const [newsReloadKey, setNewsReloadKey] = useState(0);
+  const [guestDataRevision, setGuestDataRevision] = useState(0);
 
   const reloadNews = useCallback(() => {
     setNewsReloadKey((key) => key + 1);
@@ -27,6 +28,12 @@ export function DashboardPage() {
   const handleSavedProfileChange = useCallback((state: SavedProfileState) => {
     setSavedProfile(state);
     if (state.kind === 'ready') reloadNews();
+  }, [reloadNews]);
+
+  const handleGuestDataReset = useCallback(() => {
+    setSavedProfile({ kind: 'missing' });
+    setGuestDataRevision((revision) => revision + 1);
+    reloadNews();
   }, [reloadNews]);
 
   useEffect(() => {
@@ -61,7 +68,7 @@ export function DashboardPage() {
       )}
 
       <div className="dashboard-grid">
-        {session === 'ready' && <ProfileTile onSavedProfileChange={handleSavedProfileChange} />}
+        {session === 'ready' && <ProfileTile onSavedProfileChange={handleSavedProfileChange} onGuestDataReset={handleGuestDataReset} />}
 
         <section className="dashboard-tile dashboard-calendar" aria-labelledby="calendar-title">
           <h2 id="calendar-title">Календарь</h2>
@@ -84,7 +91,7 @@ export function DashboardPage() {
           </div>
         </section>
 
-        {session === 'ready' && <HabitsTile selectedDate={selectedDate} todayPresses={todayPresses} />}
+        {session === 'ready' && <HabitsTile key={guestDataRevision} selectedDate={selectedDate} todayPresses={todayPresses} />}
         <div className="dashboard-games">
           <DiceTile selectedDate={selectedDate} />
           <TarotTile selectedDate={selectedDate} />

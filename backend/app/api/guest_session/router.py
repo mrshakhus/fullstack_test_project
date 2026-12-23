@@ -2,16 +2,22 @@ from time import time
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Response
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.guest_session.dependencies import (
     GUEST_SESSION_COOKIE,
     read_guest_id,
+    require_guest_id,
     require_same_origin,
 )
-from app.api.guest_session.service import GUEST_SESSION_TTL_SECONDS, sign_guest_session
-from app.api.openapi_responses import ORIGIN_FORBIDDEN
+from app.api.guest_session.service import (
+    GUEST_SESSION_TTL_SECONDS,
+    GuestDataService,
+    sign_guest_session,
+)
+from app.api.openapi_responses import GUEST_SESSION_REQUIRED, ORIGIN_FORBIDDEN
 from app.config.base import ApiSettings
-from app.db.session import get_api_settings
+from app.db.session import get_api_settings, get_async_session
 
 router = APIRouter(prefix="/guest-session", tags=["guest-session"])
 
@@ -36,3 +42,17 @@ def start_guest_session(
             secure=settings.guest_session_secure,
             samesite="lax",
         )
+
+
+@router.delete(
+    "/data",
+    status_code=204,
+    dependencies=[Depends(require_same_origin)],
+    responses={401: GUEST_SESSION_REQUIRED, 403: ORIGIN_FORBIDDEN},
+)
+async def delete_guest_data(
+    guest_id: UUID = Depends(require_guest_id),
+    session: AsyncSession = Depends(get_async_session),
+) -> None:
+    """Сбрасывает все серверные данные гостя; гостевая cookie сохраняется."""
+    await GuestDataService(session).delete_all(guest_id, commit=True)

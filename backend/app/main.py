@@ -37,11 +37,13 @@ def create_app(settings: ApiSettings | None = None) -> FastAPI:
     application = FastAPI(title="DaySpace API", lifespan=lifespan)
     application.add_middleware(
         NoStoreMiddleware,
-        paths=frozenset(
-            {f"{API_PREFIX}{guest_session_router.prefix}", f"{API_PREFIX}{profile_router.prefix}"}
-        ),
+        paths=frozenset({f"{API_PREFIX}{profile_router.prefix}"}),
         path_prefixes=frozenset(
-            {f"{API_PREFIX}{habits_router.prefix}", f"{API_PREFIX}{news_router.prefix}"}
+            {
+                f"{API_PREFIX}{guest_session_router.prefix}",
+                f"{API_PREFIX}{habits_router.prefix}",
+                f"{API_PREFIX}{news_router.prefix}",
+            }
         ),
     )
     application.include_router(guest_session_router, prefix=API_PREFIX)

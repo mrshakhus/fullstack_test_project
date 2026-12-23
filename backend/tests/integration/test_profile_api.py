@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, tzinfo
 from http.cookies import SimpleCookie
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -15,13 +15,16 @@ from app.api.guest_session import dependencies
 from app.api.guest_session import router as guest_session_router
 from app.api.profile import router as profile_router
 from app.api.profile.service import ZodiacSign
-from app.db.models import Profile
+from app.db.models import Habit, HabitCompletion, NewsArticle, NewsRating, NewsTopicWeight, Profile
 from app.news_topics import NewsTopic
 
 _ORIGIN = "https://testserver"
 _COOKIE = "guest_session"
 _SESSION_PATH = "/api/guest-session"
+_DATA_PATH = f"{_SESSION_PATH}/data"
 _PROFILE_PATH = "/api/profile"
+_HABITS_PATH = "/api/habits"
+_RESET_DAY = "2026-06-15"
 _SESSION_LIFETIME = 2_592_000
 
 type OpenClient = Callable[[], Awaitable[httpx.AsyncClient]]
@@ -176,6 +179,172 @@ async def test_two_guests_only_read_and_update_their_own_profiles(
     }
 
 
+@dataclass(frozen=True)
+class SeededGuest:
+    client: httpx.AsyncClient
+    profile_id: UUID
+    habit_id: UUID
+
+
+async def _seed_guest_with_data(
+    new_guest: OpenGuest,
+    session_factory: async_sessionmaker[AsyncSession],
+    article_urls: set[str],
+    *,
+    habit_name: str,
+) -> SeededGuest:
+    """Создаёт гостя с профилем, отмеченной привычкой и оценкой новости (вес темы +1)."""
+    guest = await new_guest()
+    payload = {"birth_date": "2000-06-15", "interests": [NewsTopic.SPACE_AND_ASTRONOMY]}
+    assert (await guest.client.put(_PROFILE_PATH, json=payload)).status_code == 201
+
+    habit_response = await guest.client.post(
+        _HABITS_PATH, json={"name": habit_name}, headers={"Origin": _ORIGIN}
+    )
+    assert habit_response.status_code == 201
+    habit_id = UUID(habit_response.json()["id"])
+    assert (
+        await guest.client.put(
+            f"{_HABITS_PATH}/{habit_id}/completions/{_RESET_DAY}", headers={"Origin": _ORIGIN}
+        )
+    ).status_code == 204
+
+    article_url = f"https://www.sciencedaily.com/releases/{uuid4().hex}.htm"
+    article_urls.add(article_url)
+    async with session_factory.begin() as writer:
+        article = NewsArticle(
+            url=article_url,
+            source="ScienceDaily",
+            title="Сбрасываемая новость",
+            published_at=datetime(2026, 6, 15, 8, tzinfo=UTC),
+            news_topics=[NewsTopic.ENERGY.value],
+        )
+        writer.add(article)
+        await writer.flush()
+        article_id = article.id
+    rated = await guest.client.put(
+        f"/api/news/{article_id}/rating",
+        json={"value": "interesting"},
+        headers={"Origin": _ORIGIN},
+    )
+    assert rated.status_code == 204
+    async with session_factory() as reader:
+        weights = list(
+            await reader.scalars(
+                select(NewsTopicWeight).where(NewsTopicWeight.profile_id == guest.profile_id)
+            )
+        )
+        assert [(weight.topic, weight.weight) for weight in weights] == [
+            (NewsTopic.ENERGY.value, 1)
+        ]
+    return SeededGuest(client=guest.client, profile_id=guest.profile_id, habit_id=habit_id)
+
+
+async def test_delete_guest_data_removes_profile_habits_and_adaptation(
+    new_guest: OpenGuest, session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """Полный сброс удаляет профиль, привычки с отметками и адаптацию новостей гостя.
+
+    Cookie при этом сохраняется, а повторный сброс снова возвращает 204.
+    Состояние проверяется из отдельной сессии БД.
+    """
+    first = await _seed_guest_with_data(
+        new_guest, session_factory, article_urls, habit_name="Читать"
+    )
+    habit_id = first.habit_id
+
+    deleted = await first.client.delete(_DATA_PATH, headers={"Origin": _ORIGIN})
+
+    assert deleted.status_code == 204
+    assert deleted.content == b""
+    assert deleted.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in deleted.headers
+    repeated = await first.client.delete(_DATA_PATH, headers={"Origin": _ORIGIN})
+    assert repeated.status_code == 204
+
+    profile = await first.client.get(_PROFILE_PATH)
+    assert profile.status_code == 404
+    assert profile.json() == {"detail": "Профиль не найден"}
+    habits = await first.client.get(_HABITS_PATH, params={"date": _RESET_DAY})
+    assert habits.status_code == 200
+    assert habits.json()["items"] == []
+
+    async with session_factory() as reader:
+        assert await reader.get(Profile, first.profile_id) is None
+        guest_habits = list(
+            await reader.scalars(select(Habit).where(Habit.guest_id == first.profile_id))
+        )
+        assert guest_habits == []
+        completions = list(
+            await reader.scalars(
+                select(HabitCompletion.day).where(HabitCompletion.habit_id == habit_id)
+            )
+        )
+        assert completions == []
+        ratings = list(
+            await reader.scalars(
+                select(NewsRating).where(NewsRating.profile_id == first.profile_id)
+            )
+        )
+        assert ratings == []
+        weights = list(
+            await reader.scalars(
+                select(NewsTopicWeight).where(NewsTopicWeight.profile_id == first.profile_id)
+            )
+        )
+        assert weights == []
+
+
+async def test_delete_guest_data_leaves_other_guest_untouched(
+    new_guest: OpenGuest, session_factory: async_sessionmaker[AsyncSession], article_urls: set[str]
+) -> None:
+    """Сброс одного гостя не затрагивает профиль и привычки другого гостя."""
+    first = await _seed_guest_with_data(
+        new_guest, session_factory, article_urls, habit_name="Читать"
+    )
+    second = await _seed_guest_with_data(
+        new_guest, session_factory, article_urls, habit_name="Писать"
+    )
+
+    deleted = await first.client.delete(_DATA_PATH, headers={"Origin": _ORIGIN})
+
+    assert deleted.status_code == 204
+    assert (await second.client.get(_PROFILE_PATH)).status_code == 200
+    second_habits = await second.client.get(_HABITS_PATH, params={"date": _RESET_DAY})
+    assert [item["id"] for item in second_habits.json()["items"]] == [str(second.habit_id)]
+    profiles = await _read_profiles(session_factory)
+    assert set(profiles) == {second.profile_id}
+
+
+async def test_delete_guest_data_without_any_data_is_idempotent(
+    new_guest: OpenGuest, session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    """Гость без профиля и привычек: повторные сбросы возвращают 204 и ничего не создают."""
+    guest = await new_guest()
+
+    first = await guest.client.delete(_DATA_PATH, headers={"Origin": _ORIGIN})
+    repeated = await guest.client.delete(_DATA_PATH, headers={"Origin": _ORIGIN})
+
+    assert first.status_code == repeated.status_code == 204
+    assert "set-cookie" not in first.headers
+    assert await _read_profiles(session_factory) == {}
+    habits = await guest.client.get(_HABITS_PATH, params={"date": _RESET_DAY})
+    assert habits.json()["items"] == []
+
+
+async def test_delete_guest_data_without_session_requires_authorization(
+    new_client: OpenClient,
+) -> None:
+    client = await new_client()
+
+    response = await client.request("DELETE", _DATA_PATH, headers={"Origin": _ORIGIN})
+
+    assert response.status_code == 401
+    assert response.json() == {"detail": "Требуется гостевая сессия"}
+    assert response.headers["www-authenticate"] == "GuestSession"
+    assert response.headers["cache-control"] == "no-store"
+
+
 async def test_concurrent_and_repeated_put_keep_one_profile(
     new_guest: OpenGuest, session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -307,6 +476,7 @@ async def test_expired_cookie_cannot_read_saved_profile(
     [
         pytest.param("POST", _SESSION_PATH, id="guest-session"),
         pytest.param("PUT", _PROFILE_PATH, id="profile"),
+        pytest.param("DELETE", _DATA_PATH, id="guest-data"),
     ],
 )
 async def test_cross_origin_write_is_rejected_without_changing_profile(
