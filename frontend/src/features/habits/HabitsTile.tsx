@@ -53,28 +53,32 @@ function HabitForm({ onCreated }: { onCreated: () => void }) {
 
 type ListState = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; page: HabitListRead };
 
-function withToggledDate(item: HabitForDay, selectedDate: string, completed: boolean): HabitForDay {
+function withToggledDate(item: HabitForDay, toggledDate: string, checked: boolean, selectedDate: string): HabitForDay {
   return {
     ...item,
-    completed,
-    completed_dates: completed
-      ? item.completed_dates.includes(selectedDate) ? item.completed_dates : [...item.completed_dates, selectedDate]
-      : item.completed_dates.filter((day) => day !== selectedDate),
+    completed: toggledDate === selectedDate ? checked : item.completed,
+    completed_dates: checked
+      ? item.completed_dates.includes(toggledDate) ? item.completed_dates : [...item.completed_dates, toggledDate].sort()
+      : item.completed_dates.filter((day) => day !== toggledDate),
   };
 }
 
-function HabitWeek({ habit, date }: { habit: HabitForDay; date: string }) {
+function HabitWeek({ habit, date, saving, onToggle }: {
+  habit: HabitForDay; date: string; saving: boolean;
+  onToggle: (habit: HabitForDay, day: string) => Promise<void>;
+}) {
   const weekDays = Array.from({ length: 7 }, (_, index) => shiftDay(date, index - 6));
   const completedCount = weekDays.filter((day) => habit.completed_dates.includes(day)).length;
   return (
-    <div className="habit-week" role="img"
+    <div className="habit-week" role="group"
       aria-label={`Отметки за неделю: ${habit.name} — выполнено ${completedCount} из 7`}>
       {weekDays.map((day) => (
-        <span key={day} className="habit-week-day"
-          data-completed={habit.completed_dates.includes(day)}>
-          <span className="habit-week-dot" aria-hidden="true" />
+        <label key={day} className="habit-week-day">
+          <input type="checkbox" checked={habit.completed_dates.includes(day)}
+            aria-label={`${habit.name}, ${displayDay(day)}`} aria-disabled={saving}
+            onChange={() => void onToggle(habit, day)} />
           <span aria-hidden="true">{weekdayLabel(day)}</span>
-        </span>
+        </label>
       ))}
     </div>
   );
@@ -94,8 +98,8 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
-      // Если вернулись на день до ответа на запись, читаем этот день только после её завершения.
-      await pendingByDate.get(date)?.catch(() => undefined);
+      // Если вернулись на другой день до ответа на запись, читаем список только после её завершения.
+      await Promise.allSettled(pendingByDate.values());
       if (controller.signal.aborted) return;
       try {
         const page = await listHabits({ date }, controller.signal);
@@ -121,11 +125,11 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
     }
   }
 
-  async function toggle(habit: HabitForDay) {
-    if (pendingByDate.has(date)) return;
-    const completed = !habit.completed;
-    const request = setHabitCompletion({ habit_id: habit.id, date }, completed);
-    pendingByDate.set(date, request);
+  async function toggle(habit: HabitForDay, toggledDate: string) {
+    if (pendingByDate.size > 0) return;
+    const checked = !habit.completed_dates.includes(toggledDate);
+    const request = setHabitCompletion({ habit_id: habit.id, date: toggledDate }, checked);
+    pendingByDate.set(toggledDate, request);
     setSavingHabit(habit.id);
     setFailedHabit(undefined);
     try {
@@ -133,13 +137,13 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
       setList((current) => current.kind === 'ready' ? {
         kind: 'ready', page: {
           ...current.page,
-          items: current.page.items.map((item) => item.id === habit.id ? withToggledDate(item, date, completed) : item),
+          items: current.page.items.map((item) => item.id === habit.id ? withToggledDate(item, toggledDate, checked, date) : item),
         },
       } : current);
     } catch {
       setFailedHabit(habit.id);
     } finally {
-      pendingByDate.delete(date);
+      pendingByDate.delete(toggledDate);
       setSavingHabit(undefined);
     }
   }
@@ -164,13 +168,9 @@ function HabitsForDay({ date, pendingByDate }: DayProps) {
     <>
       <ul className="habit-list" aria-label="Отметки привычек">
         {items.map((habit) => (
-          <li key={habit.id} className="habit-card">
-            <label className="habit-check">
-              <input type="checkbox" checked={habit.completed} aria-disabled={savingHabit !== undefined}
-                onChange={() => void toggle(habit)} />
-              <span>{habit.name}</span>
-            </label>
-            <HabitWeek habit={habit} date={date} />
+          <li key={habit.id} className={`habit-card${habit.completed ? ' is-completed' : ''}`}>
+            <span className="habit-name">{habit.name}</span>
+            <HabitWeek habit={habit} date={date} saving={savingHabit !== undefined} onToggle={toggle} />
             {savingHabit === habit.id && <p className="dashboard-note" role="status">Сохраняем отметку…</p>}
             {failedHabit === habit.id && <p className="dashboard-error" role="alert">
               Не удалось изменить отметку. Повторите действие.

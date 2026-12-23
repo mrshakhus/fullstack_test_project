@@ -135,7 +135,7 @@ body {
 }
 
 .dashboard-button:is(:disabled, [aria-disabled='true']),
-.habit-check:has(input[aria-disabled='true']) {
+.habit-week-day:has(input[aria-disabled='true']) {
   opacity: 0.65;
   cursor: wait;
 }
@@ -192,15 +192,13 @@ body {
   border-radius: 0.5rem;
 }
 
-.habit-card:has(.habit-check input:checked) {
+.habit-card.is-completed {
   background: #e3f3e8;
   border-color: #236449;
 }
 
-.habit-check {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
+.habit-name {
+  font-weight: 650;
 }
 
 .habit-week {
@@ -214,39 +212,22 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 0.25rem;
+  min-block-size: 2.75rem;
   padding-block: 0.25rem;
   border-radius: 0.375rem;
   color: #4a6257;
   font-size: 0.8125rem;
   line-height: 1.2;
-}
-
-.habit-week-dot {
-  box-sizing: border-box;
-  inline-size: 0.75rem;
-  block-size: 0.75rem;
-  border: 1px solid #6f8a7b;
-  border-radius: 50%;
-}
-
-.habit-week-day[data-completed='true'] .habit-week-dot {
-  background: #1c6045;
-  border-color: #1c6045;
-}
-
-.habit-check {
-  flex: 1;
-  min-inline-size: 0;
-  min-block-size: 2.75rem;
   cursor: pointer;
 }
 
-.habit-check input {
+.habit-week-day input {
   flex: none;
   inline-size: 1.125rem;
   block-size: 1.125rem;
-  margin: 0 0.25rem;
+  margin: 0;
   accent-color: #1c6045;
 }
 

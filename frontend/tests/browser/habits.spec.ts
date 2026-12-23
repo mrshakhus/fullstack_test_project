@@ -80,16 +80,20 @@ for (const width of [320, 1280]) {
     const calendar = page.getByRole('region', { name: 'Календарь' });
     const habits = page.getByRole('region', { name: 'Привычки' });
     const profile = page.getByRole('region', { name: 'Гостевой профиль' });
-    const checkbox = habits.getByRole('checkbox', { name: habit.name });
-    const weekFor = (name: string, count: number) => habits.getByRole('img', {
+    const dayCheckbox = (name: string, label: string) => habits.getByRole('checkbox', {
+      name: `${name}, ${label}`,
+    });
+    const todayCheckbox = dayCheckbox(habit.name, '1 марта 2026 г.');
+    const previousCheckbox = dayCheckbox(habit.name, '28 февраля 2026 г.');
+    const weekFor = (name: string, count: number) => habits.getByRole('group', {
       name: `Отметки за неделю: ${name} — выполнено ${count} из 7`,
     });
     await expect(profile.getByLabel('Дата рождения')).toHaveValue('');
-    await expect(checkbox).toBeChecked();
+    await expect(todayCheckbox).toBeChecked();
+    await expect(previousCheckbox).not.toBeChecked();
     await expect(weekFor(habit.name, 1)).toBeVisible();
-    await expect(weekFor(habit.name, 1).locator('[data-completed="true"]')).toHaveCount(1);
     await expect(weekFor(anotherHabit.name, 0)).toBeVisible();
-    await expect(weekFor(anotherHabit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
+    await expect(dayCheckbox(anotherHabit.name, '1 марта 2026 г.')).not.toBeChecked();
     const profileBox = await profile.boundingBox();
     const calendarBox = await calendar.boundingBox();
     const habitsBox = await habits.boundingBox();
@@ -110,53 +114,55 @@ for (const width of [320, 1280]) {
     await previousDay.focus();
     await page.keyboard.press('Enter');
     await expect(day).toHaveValue(previous);
-    await expect(checkbox).toBeVisible();
-    await expect(checkbox).not.toBeChecked();
+    await expect(previousCheckbox).toBeVisible();
+    await expect(previousCheckbox).not.toBeChecked();
     await expect(weekFor(habit.name, 0)).toBeVisible();
-    await expect(weekFor(habit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
 
     for (const control of [
       calendar.getByRole('button', { name: 'Сегодня' }),
       calendar.getByRole('button', { name: 'Следующий день' }),
       habits.getByLabel('Название привычки'),
       habits.getByRole('button', { name: 'Добавить привычку' }),
-      checkbox,
+      dayCheckbox(habit.name, '22 февраля 2026 г.'),
     ]) {
       await page.keyboard.press('Tab');
       await expect(control).toBeFocused();
       await expect(control).toHaveCSS('outline-style', 'solid');
     }
 
+    await previousCheckbox.focus();
     await page.keyboard.press('Space');
     await expect(habits.getByRole('alert')).toHaveText('Не удалось изменить отметку. Повторите действие.');
-    await expect(checkbox).not.toBeChecked();
-    await expect(weekFor(habit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
-    await expect(checkbox).toBeFocused();
+    await expect(previousCheckbox).not.toBeChecked();
+    await expect(weekFor(habit.name, 0)).toBeVisible();
+    await expect(previousCheckbox).toBeFocused();
     await page.keyboard.press('Space');
-    await expect(checkbox).toBeChecked();
-    await expect(weekFor(habit.name, 1).locator('[data-completed="true"]')).toHaveCount(1);
+    await expect(previousCheckbox).toBeChecked();
+    await expect(weekFor(habit.name, 1)).toBeVisible();
     await expect(habits.getByRole('alert')).toHaveCount(0);
 
     await page.keyboard.press('Space');
     await expect(habits.getByText('Сохраняем отметку…')).toBeVisible();
-    await expect(checkbox).toBeChecked();
+    await expect(previousCheckbox).toBeChecked();
     await calendar.getByRole('button', { name: 'Сегодня' }).click();
     await expect(day).toHaveValue(today);
-    await expect(checkbox).toBeChecked();
     const deleted = page.waitForResponse((response) => response.request().method() === 'DELETE');
     deletion.release();
     const response = await deleted;
     expect(response.status()).toBe(204);
     await response.finished();
-    await expect(checkbox).toBeChecked();
+    await expect(todayCheckbox).toBeChecked();
     await previousDay.click();
-    await expect(checkbox).toBeVisible();
-    await expect(checkbox).not.toBeChecked();
-    await expect(weekFor(habit.name, 0).locator('[data-completed="true"]')).toHaveCount(0);
+    await expect(previousCheckbox).toBeVisible();
+    await expect(previousCheckbox).not.toBeChecked();
+    await expect(weekFor(habit.name, 0)).toBeVisible();
     await calendar.getByRole('button', { name: 'Сегодня' }).click();
-    await expect(checkbox).toBeChecked();
-    await expect(weekFor(habit.name, 1).locator('[data-completed="true"]')).toHaveCount(1);
-    expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`]);
+    await expect(todayCheckbox).toBeChecked();
+    await expect(weekFor(habit.name, 1)).toBeVisible();
+    await previousCheckbox.click();
+    await expect(previousCheckbox).toBeChecked();
+    await expect(weekFor(habit.name, 2)).toBeVisible();
+    expect(mutations).toEqual([`PUT ${completions}/${previous}`, `PUT ${completions}/${previous}`, `DELETE ${completions}/${previous}`, `PUT ${completions}/${previous}`]);
     expect(calls.filter((call) => call === 'POST /api/guest-session')).toHaveLength(1);
 
     await expect(habits.getByRole('button', { name: /История:/ })).toHaveCount(0);
@@ -206,7 +212,7 @@ test('создание требует валидного имени и ручн�
   const name = habits.getByLabel('Название привычки');
   const add = habits.getByRole('button', { name: 'Добавить привычку' });
   const alert = habits.getByRole('alert');
-  const firstRow = habits.getByRole('checkbox', { name: 'Привычка 1', exact: true });
+  const firstRow = habits.getByRole('checkbox', { name: 'Привычка 1, 23 февраля 2026 г.' });
   await expect(firstRow).toBeVisible();
   for (const invalid of ['   ', 'я'.repeat(101)]) {
     await name.fill(invalid);
@@ -225,7 +231,7 @@ test('создание требует валидного имени и ручн�
   await expect(name).toHaveValue('');
   expect(posted).toEqual([{ name: habit.name }, { name: habit.name }]);
   await habits.getByRole('button', { name: 'Показать ещё' }).click();
-  await expect(habits.getByRole('checkbox', { name: habit.name })).toBeVisible();
+  await expect(habits.getByRole('checkbox', { name: `${habit.name}, 1 марта 2026 г.` })).toBeVisible();
   await expect(firstRow).toBeVisible();
   await expect(habits.getByRole('button', { name: 'Показать ещё' })).toHaveCount(0);
   await expect(habits.getByRole('button', { name: /История:/ })).toHaveCount(0);
