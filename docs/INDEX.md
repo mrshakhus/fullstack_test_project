@@ -5,7 +5,7 @@
 | Область | Основные пути | Карточка |
 |---|---|---|
 | Backend, миграции и тестовая среда | `backend/app/`, `backend/tests/`, `backend/scripts/` | [Инфраструктура backend](areas/backend.md) |
-| Гостевая сессия и профиль | `backend/app/api/guest_session/`, `backend/app/api/profile/`, `backend/app/db/models/profile.py` | [Гостевая сессия и профиль](areas/backend.md#профиль-пользователя-план-реализации) |
+| Гостевая сессия и профиль | `backend/app/api/guest_session/`, `backend/app/api/profile/`, `backend/app/db/models/profile.py` | [Гостевая сессия и профиль](areas/backend.md#профиль-пользователя) |
 | Календарь и привычки | `backend/app/api/habits/`, `backend/app/db/models/habit.py` | [Контракт привычек](areas/backend.md#календарь-и-привычки) |
 | Новости из RSS | `backend/app/api/news/`, `backend/app/news_worker.py`, `backend/app/db/models/news_article.py` | [Контракт и хранение новостей](areas/backend.md#новости-из-rss) |
 | Плитка «Новости» | `frontend/src/features/news/`, `frontend/src/features/news-admin/`, `frontend/src/shared/api/news.ts`, `frontend/tests/browser/news.spec.ts` | [Решения по лентам и подборке](decisions.md#общий-реестр-лент-новостей) |
